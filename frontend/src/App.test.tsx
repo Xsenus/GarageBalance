@@ -28956,6 +28956,8 @@ describe('App', () => {
       await waitFor(() => expect(getConsolidatedReport.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ monthFrom: expect.stringMatching(/-01-01$/), monthTo: expect.stringMatching(/-12-01$/) })))
       const table = within(panel).getByRole('table', { name: 'Консолидированный отчет' })
       await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(13))
+      expect(within(table).getAllByRole('row')[1]).not.toHaveClass('report-workbook-row--group-start')
+      expect(table.querySelectorAll('.report-workbook-row--group-start')).toHaveLength(11)
       expect(table).toHaveTextContent('2 172.95')
       expect(table).toHaveTextContent('20 650.00')
       await user.click(within(panel).getByRole('button', { name: /Сортировать Месяц/ }))
