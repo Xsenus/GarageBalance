@@ -6447,12 +6447,12 @@ function PaymentsPrototypePanel({
 
           <div className="payments-prototype-footer" aria-label="Итоги кассы и банка">
             <div>
-              <span>Сумма в банке</span>
-              <strong>{formatPaymentMoney(expenseBankAmount)}</strong>
-            </div>
-            <div>
               <span>Касса</span>
               <strong>{formatPaymentMoney(expenseCashAmount)}</strong>
+            </div>
+            <div>
+              <span>Сумма в банке</span>
+              <strong>{formatPaymentMoney(expenseBankAmount)}</strong>
             </div>
             <div>
               <span>Касса + банк</span>

@@ -15666,6 +15666,8 @@ describe('App', () => {
     const expenseDialog = await screen.findByRole('dialog', { name: 'Добавить выплату' })
     expect(within(expenseDialog).getByLabelText('Сумма выплаты')).toHaveValue('29 500.00')
     const cashAndBankSummary = within(prototype).getByLabelText('Итоги кассы и банка')
+    expect(cashAndBankSummary.firstElementChild).toHaveTextContent('Касса')
+    expect(cashAndBankSummary.children[1]).toHaveTextContent('Сумма в банке')
     expect(within(prototype).getAllByText('12 000.00').length).toBeGreaterThan(0)
     expect(within(cashAndBankSummary).getByText('4 000.00')).toBeInTheDocument()
     expect(within(cashAndBankSummary).getByText('Касса + банк').closest('div')).toHaveTextContent('16 000.00')
