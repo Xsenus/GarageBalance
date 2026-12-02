@@ -7775,9 +7775,9 @@ function StaffSalaryAccrualEditDialog({ name, month, amount, onSave, onClose }: 
 
   return (
     <div className="modal-backdrop" role="presentation">
-      <section ref={dialogRef} className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-salary-accrual-title">
+      <section ref={dialogRef} className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-salary-accrual-title" aria-describedby="staff-salary-accrual-description">
         <div className="detail-dialog-header">
-          <div><h3 id="staff-salary-accrual-title">Изменить начисленный оклад</h3><p>{name} · {formatMonth(month)}</p></div>
+          <div><h3 id="staff-salary-accrual-title">Изменить начисленный оклад</h3><p id="staff-salary-accrual-description">{name} · {formatMonth(month)}</p></div>
         </div>
         <form className="dictionary-modal-form payments-prototype-modal-form" noValidate onSubmit={submit}>
           {error ? <FormError>{error}</FormError> : null}
