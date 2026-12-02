@@ -1196,6 +1196,9 @@ public sealed partial class FinanceServiceTests
         };
         var salaryType = new ExpenseType { Name = "Зарплата", Code = "salary" };
         database.Context.AddRange(department, staffMember, salaryType, OpeningCashBalance(50000m));
+        var openingBank = OpeningCashBalance(50000m);
+        openingBank.Account = CashBankAccounts.Bank;
+        database.Context.Add(openingBank);
         await database.Context.SaveChangesAsync();
         var service = FinanceServiceTestFactory.Create(
             database.Context,
@@ -1210,7 +1213,7 @@ public sealed partial class FinanceServiceTests
 
         var updated = await service.UpdateStaffPaymentAsync(
             created.Value.Id,
-            new UpdateStaffPaymentRequest(staffMember.Id, new DateOnly(2026, 6, 21), new DateOnly(2026, 6, 1), 12000m, "PAY-EDIT", "Исправлено", originalVersion),
+            new UpdateStaffPaymentRequest(staffMember.Id, new DateOnly(2026, 6, 21), new DateOnly(2026, 6, 1), 12000m, "PAY-EDIT", "Исправлено", originalVersion, ExpensePaymentSources.Bank),
             Guid.NewGuid(),
             CancellationToken.None);
         var stale = await service.UpdateStaffPaymentAsync(
@@ -1221,6 +1224,7 @@ public sealed partial class FinanceServiceTests
 
         Assert.True(updated.Succeeded);
         Assert.Equal(12000m, updated.Value!.Amount);
+        Assert.Equal(ExpensePaymentSources.Bank, updated.Value.ExpensePaymentSource);
         Assert.Equal(new DateOnly(2026, 6, 21), updated.Value.OperationDate);
         Assert.NotEqual(originalVersion, updated.Value.Version);
         Assert.False(stale.Succeeded);

@@ -11364,7 +11364,13 @@ describe('App', () => {
     const staffPaymentButton = within(prototype).getByRole('button', { name: 'Оплатить сотрудника Петрова' })
     await user.click(staffPaymentButton)
     const staffPaymentDialog = await screen.findByRole('dialog', { name: 'Выплата сотруднику' })
-    expect(within(staffPaymentDialog).getByText(/Источник выплаты:/)).toHaveTextContent('касса')
+    const staffPaymentSource = within(staffPaymentDialog).getByRole('combobox', { name: 'Источник выплаты сотруднику' })
+    expect(staffPaymentSource).toHaveTextContent('Касса')
+    await user.click(staffPaymentSource)
+    await user.click(within(staffPaymentDialog).getByRole('option', { name: 'Банковский счёт' }))
+    expect(within(staffPaymentDialog).getByText(/На банковском счёте доступно/)).toBeInTheDocument()
+    await user.click(staffPaymentSource)
+    await user.click(within(staffPaymentDialog).getByRole('option', { name: 'Касса' }))
     expect(within(staffPaymentDialog).getByText(/Фонд расходования не требуется/)).toBeInTheDocument()
     const staffPaymentMember = within(staffPaymentDialog).getByRole('combobox', { name: 'Сотрудник выплаты' })
     expect(staffPaymentMember).toHaveClass('select-control__trigger')
@@ -11381,7 +11387,7 @@ describe('App', () => {
     expect(staffPaymentMonth.closest('.localized-date-picker')).not.toBeNull()
     const staffPaymentAmount = within(staffPaymentDialog).getByLabelText('Сумма выплаты сотруднику')
     expect(staffPaymentAmount).toHaveValue('40 000.00')
-    expect(within(staffPaymentDialog).getByText(/Доступно 201 600\.00/)).toBeInTheDocument()
+    expect(within(staffPaymentDialog).getByText(/доступно 201 600\.00/)).toBeInTheDocument()
     await user.clear(staffPaymentAmount)
     await user.type(staffPaymentAmount, '250000')
     const worksheetRequestsBeforeStaffPayment = expenseWorksheetRequestCount
@@ -11420,6 +11426,7 @@ describe('App', () => {
       operationDate: '2026-06-30',
       accountingMonth: '2026-06-01',
       amount: 40000,
+      expensePaymentSource: 'cash',
       documentNumber: 'STAFF-PAY-prototype',
       comment: 'Выплата сотруднику из формы',
     })
