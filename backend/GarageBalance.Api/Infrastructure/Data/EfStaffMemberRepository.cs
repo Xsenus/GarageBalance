@@ -207,7 +207,9 @@ public sealed class EfStaffMemberRepository(GarageBalanceDbContext dbContext) : 
                 dbContext.StaffEmploymentPeriods.Any(period =>
                     period.StaffMemberId == member.Id &&
                     period.EffectiveFrom < month.AddMonths(1) &&
-                    (period.EffectiveTo == null || period.EffectiveTo >= month))))
+                    (period.EffectiveTo == null || period.EffectiveTo >= month)),
+                dbContext.StaffSalaryRatePeriods.Any(period =>
+                    period.StaffMemberId == member.Id && !period.IsMonthOverride && period.EffectiveFrom <= month)))
             .SingleOrDefaultAsync(cancellationToken);
     }
 

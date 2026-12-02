@@ -20,4 +20,4 @@ public interface IStaffMemberRepository
 
 public sealed record StaffMemberPageData(IReadOnlyList<StaffMember> Items, int TotalCount);
 
-public sealed record StaffSalaryStateData(decimal Rate, bool HasEmploymentHistory, bool IsEmployed);
+public sealed record StaffSalaryStateData(decimal Rate, bool HasEmploymentHistory, bool IsEmployed, bool HasApplicableRate);

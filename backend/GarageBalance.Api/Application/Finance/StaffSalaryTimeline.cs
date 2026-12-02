@@ -21,6 +21,11 @@ public static class StaffSalaryTimeline
         }
 
         var normalizedFrom = MonthPeriod.Normalize(monthFrom);
+        var accountingStart = GetAccountingStartMonth(createdMonth, ratePeriods);
+        if (normalizedFrom < accountingStart)
+        {
+            normalizedFrom = accountingStart;
+        }
         var normalizedTo = MonthPeriod.Normalize(monthTo);
         var orderedRates = ratePeriods.OrderBy(period => period.EffectiveFrom).ToArray();
         var total = 0m;
@@ -37,6 +42,12 @@ public static class StaffSalaryTimeline
 
         return MoneyMath.RoundMoney(total);
     }
+
+    public static DateOnly GetAccountingStartMonth(DateOnly createdMonth, IEnumerable<StaffSalaryRatePeriod> ratePeriods) =>
+        ratePeriods.Where(period => !period.IsMonthOverride)
+            .Select(period => period.EffectiveFrom)
+            .Append(createdMonth)
+            .Min();
 
     public static decimal GetRate(DateOnly month, decimal currentRate, IReadOnlyList<StaffSalaryRatePeriod> ratePeriods) =>
         ratePeriods.FirstOrDefault(period => period.IsMonthOverride && period.EffectiveFrom == month)?.Rate

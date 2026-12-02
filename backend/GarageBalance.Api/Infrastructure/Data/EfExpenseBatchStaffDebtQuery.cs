@@ -55,7 +55,9 @@ public sealed class EfExpenseBatchStaffDebtQuery(
             .Where(item => ids.Contains(item.StaffMemberId) && !item.IsCanceled && item.AccountingMonth <= monthTo);
         var firstPayment = await payments.MinAsync(item => (DateOnly?)item.AccountingMonth, cancellationToken);
         var firstAdjustment = await adjustments.MinAsync(item => (DateOnly?)item.AccountingMonth, cancellationToken);
-        var firstMonth = staff.Select(item => MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(item.CreatedAtUtc)))
+        var ratesByStaff = rates.ToLookup(item => item.StaffMemberId);
+        var firstMonth = staff.Select(item => StaffSalaryTimeline.GetAccountingStartMonth(
+                MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(item.CreatedAtUtc)), ratesByStaff[item.Id]))
             .Append(firstPayment ?? monthTo).Append(firstAdjustment ?? monthTo).Append(monthTo).Min();
         var monthCount = (monthTo.Year - firstMonth.Year) * 12 + monthTo.Month - firstMonth.Month + 1;
         if (monthCount > 600)
@@ -78,7 +80,6 @@ public sealed class EfExpenseBatchStaffDebtQuery(
                 Amount = group.Sum(item => item.AdjustmentType == StaffSalaryAdjustmentTypes.Bonus ? item.Amount : -item.Amount)
             })
             .ToDictionaryAsync(item => (item.StaffMemberId, item.AccountingMonth), item => item.Amount, cancellationToken);
-        var ratesByStaff = rates.ToLookup(item => item.StaffMemberId);
         var employmentByStaff = employment.ToLookup(item => item.StaffMemberId);
         var result = new List<ExpenseBatchDebt>();
         foreach (var member in staff)
@@ -91,9 +92,7 @@ public sealed class EfExpenseBatchStaffDebtQuery(
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var month = firstMonth.AddMonths(index);
-                // Employment history can predate registration in this accounting system.
-                // The worksheet starts base salary at the member's creation month.
-                var baseAmount = month >= createdMonth && salaryAccrualMonthTo.HasValue && month <= salaryAccrualMonthTo.Value
+                var baseAmount = salaryAccrualMonthTo.HasValue && month <= salaryAccrualMonthTo.Value
                     ? StaffSalaryTimeline.CalculateBaseAccrual(month, month, member.Rate, createdMonth,
                         member.IsArchived, updatedMonth, memberRates, memberEmployment)
                     : 0m;
