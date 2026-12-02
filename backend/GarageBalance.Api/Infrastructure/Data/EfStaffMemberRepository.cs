@@ -174,9 +174,9 @@ public sealed class EfStaffMemberRepository(GarageBalanceDbContext dbContext) : 
         dbContext.StaffMembers.Include(member => member.Department).Include(member => member.EmploymentPeriods)
             .SingleOrDefaultAsync(member => member.Id == id && member.IsArchived, cancellationToken);
 
-    public Task<StaffSalaryRatePeriod?> FindSalaryRatePeriodAsync(Guid staffMemberId, DateOnly effectiveFrom, CancellationToken cancellationToken) =>
+    public Task<StaffSalaryRatePeriod?> FindSalaryRatePeriodAsync(Guid staffMemberId, DateOnly effectiveFrom, CancellationToken cancellationToken, bool isMonthOverride = false) =>
         dbContext.StaffSalaryRatePeriods.SingleOrDefaultAsync(
-            period => period.StaffMemberId == staffMemberId && period.EffectiveFrom == effectiveFrom,
+            period => period.StaffMemberId == staffMemberId && period.EffectiveFrom == effectiveFrom && period.IsMonthOverride == isMonthOverride,
             cancellationToken);
 
     public Task<StaffEmploymentPeriod?> FindOpenEmploymentPeriodAsync(Guid staffMemberId, CancellationToken cancellationToken) =>
@@ -197,8 +197,10 @@ public sealed class EfStaffMemberRepository(GarageBalanceDbContext dbContext) : 
             .Where(member => member.Id == staffMemberId)
             .Select(member => new StaffSalaryStateData(
                 dbContext.StaffSalaryRatePeriods
-                    .Where(period => period.StaffMemberId == member.Id && period.EffectiveFrom <= month)
+                    .Where(period => period.StaffMemberId == member.Id && period.EffectiveFrom <= month &&
+                        (!period.IsMonthOverride || period.EffectiveFrom == month))
                     .OrderByDescending(period => period.EffectiveFrom)
+                    .ThenByDescending(period => period.IsMonthOverride)
                     .Select(period => (decimal?)period.Rate)
                     .FirstOrDefault() ?? member.Rate,
                 dbContext.StaffEmploymentPeriods.Any(period => period.StaffMemberId == member.Id),

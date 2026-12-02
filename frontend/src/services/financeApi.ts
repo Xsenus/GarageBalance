@@ -982,6 +982,7 @@ export type FinanceClient = {
   createFullGaragePayment(accessToken: string, request: CreateFullGaragePaymentRequest): Promise<FullGaragePaymentDto>
   updateIncome(accessToken: string, operationId: string, request: CreateIncomeOperationRequest): Promise<FinancialOperationDto>
   createExpense(accessToken: string, request: CreateExpenseOperationRequest): Promise<FinancialOperationDto>
+  updateStaffSalaryAccrual(accessToken: string, staffMemberId: string, request: { accountingMonth: string; amount: number; expectedAmount: number; reason?: string }): Promise<number>
   createStaffPayment(accessToken: string, request: CreateStaffPaymentRequest): Promise<FinancialOperationDto>
   updateStaffPayment(accessToken: string, operationId: string, request: UpdateStaffPaymentRequest): Promise<FinancialOperationDto>
   createStaffSalaryAdjustment(accessToken: string, request: CreateStaffSalaryAdjustmentRequest): Promise<StaffSalaryAdjustmentDto>
@@ -1276,6 +1277,9 @@ export const financeApi: FinanceClient = {
   },
   createExpense(accessToken, request) {
     return requestJson(accessToken, '/api/finance/expense', { method: 'POST', body: JSON.stringify(request) })
+  },
+  updateStaffSalaryAccrual(accessToken, staffMemberId, request) {
+    return requestJson(accessToken, `/api/finance/staff-salary-accruals/${staffMemberId}`, { method: 'PUT', body: JSON.stringify(request) })
   },
   createStaffPayment(accessToken, request) {
     return requestJson(accessToken, '/api/finance/staff-payments', { method: 'POST', body: JSON.stringify(request) })

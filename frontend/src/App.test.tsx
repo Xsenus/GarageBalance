@@ -16247,6 +16247,7 @@ describe('App', () => {
         amount: 2111, documentNumber: 'ШТ-8', reason: 'Нарушение графика', isCanceled: false, cancellationReason: null, version: `${expectedVersion}-restored`,
       }
     })
+    const updateStaffSalaryAccrual = vi.fn(async () => 46000)
     const getExpenseWorksheetStaffBreakdown = vi.fn(async () => ({
       staffMemberId: 'staff-member-1',
       expenseTypeId: 'expense-salary',
@@ -16288,7 +16289,7 @@ describe('App', () => {
         difference: null,
       }],
     }))
-    render(<App authClient={createAuthClient()} dictionaryClient={createDictionaryClient()} financeClient={createFinanceClient({ getExpenseWorksheet, getExpenseWorksheetStaffBreakdown, updateStaffPayment, updateStaffSalaryAdjustment, cancelStaffSalaryAdjustment, restoreStaffSalaryAdjustment })} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} settingsClient={createSettingsClient({ getPayoutMutationSettings: async () => ({ editEnabled: true, deleteEnabled: true, version: 'payout-version' }) })} userClient={createUserClient()} />)
+    render(<App authClient={createAuthClient()} dictionaryClient={createDictionaryClient()} financeClient={createFinanceClient({ getExpenseWorksheet, getExpenseWorksheetStaffBreakdown, updateStaffPayment, updateStaffSalaryAccrual, updateStaffSalaryAdjustment, cancelStaffSalaryAdjustment, restoreStaffSalaryAdjustment })} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} settingsClient={createSettingsClient({ getPayoutMutationSettings: async () => ({ editEnabled: true, deleteEnabled: true, version: 'payout-version' }) })} userClient={createUserClient()} />)
 
     await user.type(screen.getByLabelText('Пароль'), 'StrongPass123')
     await user.click(screen.getByRole('button', { name: 'Войти' }))
@@ -16306,6 +16307,13 @@ describe('App', () => {
     expect(within(detailsTable).getByText('За срочный ремонт ворот')).toBeInTheDocument()
     expect(within(detailsTable).getByText('Нарушение графика')).toBeInTheDocument()
     expect(within(detailsTable).getByText('Оклад по ставке')).toBeInTheDocument()
+    fireEvent.contextMenu(within(detailsTable).getByText('Оклад по ставке').closest('tr')!)
+    expect(screen.queryByRole('menuitem', { name: 'Удалить' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('menuitem', { name: 'Редактировать' }))
+    const salaryDialog = await screen.findByRole('dialog', { name: 'Изменить начисленный оклад' })
+    expect(within(salaryDialog).getByLabelText('Сумма оклада')).toHaveValue('45 000.00')
+    await user.click(within(salaryDialog).getByRole('button', { name: 'Отмена' }))
+    expect(updateStaffSalaryAccrual).not.toHaveBeenCalled()
     expect(within(detailsTable).getAllByText('Премия')).toHaveLength(1)
     expect(within(detailsTable).getAllByText('Штраф')).toHaveLength(1)
     expect(within(detailsTable).queryByRole('columnheader', { name: 'Действия' })).not.toBeInTheDocument()
@@ -31549,6 +31557,7 @@ function createFinanceClient(overrides: Partial<FinanceClient> = {}): FinanceCli
       documentNumber: request.documentNumber ?? null,
       reason: request.reason,
     }),
+    updateStaffSalaryAccrual: async (_token, _staffMemberId, request) => request.amount,
     updateStaffSalaryAdjustment: async (_token, adjustmentId, request) => ({
       id: adjustmentId,
       staffMemberId: request.staffMemberId,
