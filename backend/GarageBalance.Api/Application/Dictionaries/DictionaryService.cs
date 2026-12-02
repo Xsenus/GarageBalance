@@ -1628,7 +1628,20 @@ public sealed class DictionaryService(
             return DictionaryResult<StaffMemberDto>.Failure("staff_employment_period_invalid", "Дата увольнения не может быть раньше даты принятия.");
         }
 
-        if (StringEquals(member.FullName, fullName) && member.DepartmentId == department.Id && member.Rate == rate &&
+        var effectiveFrom = MonthPeriod.Normalize(request.RateEffectiveFrom ?? businessDateProvider.Today);
+        var employmentStartMonth = MonthPeriod.Normalize(employmentStartDate);
+        if (request.RateEffectiveFrom.HasValue &&
+            (effectiveFrom < employmentStartMonth ||
+                (employmentEndDate.HasValue && effectiveFrom > MonthPeriod.Normalize(employmentEndDate.Value))))
+        {
+            return DictionaryResult<StaffMemberDto>.Failure("staff_salary_rate_month_invalid", "Месяц ставки должен входить в период работы сотрудника.");
+        }
+
+        var ratePeriod = member.SalaryRatePeriods.SingleOrDefault(period => period.EffectiveFrom == effectiveFrom);
+        var rateChanged = request.RateEffectiveFrom.HasValue ? ratePeriod?.Rate != rate : member.Rate != rate;
+        var latestPeriod = member.SalaryRatePeriods.MaxBy(period => period.EffectiveFrom);
+        var latestRate = rateChanged && (latestPeriod is null || latestPeriod.EffectiveFrom <= effectiveFrom) ? rate : member.Rate;
+        if (StringEquals(member.FullName, fullName) && member.DepartmentId == department.Id && !rateChanged &&
             employmentPeriod?.EffectiveFrom == employmentStartDate && employmentPeriod?.EffectiveTo == employmentEndDate)
         {
             return DictionaryResult<StaffMemberDto>.Success(ToStaffMemberDto(member));
@@ -1646,16 +1659,15 @@ public sealed class DictionaryService(
         {
             ["fullName"] = fullName,
             ["department"] = department.Name,
-            ["rate"] = rate,
+            ["rate"] = latestRate,
             ["employmentStartDate"] = employmentStartDate,
             ["employmentEndDate"] = employmentEndDate
         };
 
-        var rateChanged = member.Rate != rate;
         member.FullName = fullName;
         member.DepartmentId = department.Id;
         member.Department = department;
-        member.Rate = rate;
+        member.Rate = latestRate;
         member.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
         if (employmentPeriod is null)
@@ -1676,8 +1688,10 @@ public sealed class DictionaryService(
 
         if (rateChanged)
         {
-            var effectiveFrom = MonthPeriod.Normalize(businessDateProvider.Today);
-            var ratePeriod = await staffMemberRepository.FindSalaryRatePeriodAsync(member.Id, effectiveFrom, cancellationToken);
+            oldValues["rateEffectiveFrom"] = ratePeriod?.EffectiveFrom;
+            oldValues["periodRate"] = ratePeriod?.Rate;
+            newValues["rateEffectiveFrom"] = effectiveFrom;
+            newValues["periodRate"] = rate;
             if (ratePeriod is null)
             {
                 staffMemberRepository.AddSalaryRatePeriod(new StaffSalaryRatePeriod

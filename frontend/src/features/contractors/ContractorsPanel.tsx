@@ -185,6 +185,7 @@ type ContractorStaffRow = {
   employmentStartDate: string
   employmentEndDate: string
   isDeleted: boolean
+  rateEffectiveMonth?: string
 }
 
 type ContractorFinancialReportTarget =
@@ -770,6 +771,7 @@ function createStaffMemberRequestFromRow(row: ContractorStaffRow, departmentId: 
     rate: parsePrototypeMoney(row.rate),
     employmentStartDate: row.employmentStartDate,
     employmentEndDate: row.employmentEndDate || null,
+    ...(row.rateEffectiveMonth ? { rateEffectiveFrom: row.rateEffectiveMonth + '-01' } : {}),
   }
 }
 
@@ -3442,6 +3444,7 @@ function getEmployeePrototypeChanges(previous: ContractorStaffRow, next: Contrac
     createPrototypeChangeEntry('Дата увольнения', formatDateOnly(previous.employmentEndDate), formatDateOnly(next.employmentEndDate)),
     createPrototypeChangeEntry('Отдел', previous.department, next.department),
     createPrototypeChangeEntry('Ставка', previous.rate, next.rate),
+    createPrototypeChangeEntry('Ставка действует с', '', next.rateEffectiveMonth ? formatMonth(next.rateEffectiveMonth + '-01') : ''),
   ])
 }
 
@@ -4508,6 +4511,17 @@ function EmployeePrototypeDialog({ departments, item, onClose, onOpenFinancialRe
                   <span>руб.</span>
                 </div>
               </FormField>
+              {item ? (
+                <FormField label="Ставка действует с">
+                  <LocalizedDatePicker
+                    ariaLabel="Месяц начала ставки"
+                    mode="month"
+                    placement="above"
+                    value={form.rateEffectiveMonth ?? ''}
+                    onChange={(rateEffectiveMonth) => { setForm({ ...form, rateEffectiveMonth }); setSaveError(null) }}
+                  />
+                </FormField>
+              ) : null}
             </div>
             <div className="detail-dialog-actions contractors-dialog-actions contractors-staff-actions">
               {item ? (

@@ -342,6 +342,7 @@ export type UpsertStaffMemberRequest = {
   rate: number
   employmentStartDate: string
   employmentEndDate: string | null
+  rateEffectiveFrom?: string
 }
 
 export type UpsertAccountingTypeRequest = {
