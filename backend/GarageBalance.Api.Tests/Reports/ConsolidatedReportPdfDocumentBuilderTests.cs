@@ -33,13 +33,13 @@ public sealed class ConsolidatedReportPdfDocumentBuilderTests
         var text = string.Join(Environment.NewLine, pages.Select(page => ContentOrderTextExtractor.GetText(page)));
         var normalizedText = Regex.Replace(text, @"\s+", " ");
         Assert.Contains("Консолидированный отчёт", text);
-        Assert.Contains("Наименование поступления", text);
-        Assert.Contains("Наименование выплаты", text);
+        Assert.Contains("Услуга", text);
+        Assert.Contains("Выплаты, руб.", text);
         Assert.Contains("Кириллическое наименование поступления", normalizedText);
         Assert.Contains("проверка многострочного переноса", normalizedText);
         Assert.Contains("Кириллическое наименование поступления 38", normalizedText);
         Assert.Contains("Выплата поставщику 38", normalizedText);
-        Assert.Contains("Наименование поступления", ContentOrderTextExtractor.GetText(pages[1]));
+        Assert.Contains("Услуга", ContentOrderTextExtractor.GetText(pages[1]));
         Assert.Contains("Остаток по счёту на начало", text);
         Assert.Contains("Остаток по счёту на конец", text);
         Assert.DoesNotContain("Kirillicheskoe", text);
@@ -56,8 +56,7 @@ public sealed class ConsolidatedReportPdfDocumentBuilderTests
         var page = Assert.Single(document.GetPages());
         var text = ContentOrderTextExtractor.GetText(page);
         Assert.True(page.Width > page.Height);
-        Assert.Contains("Нет поступлений", text);
-        Assert.Contains("Нет выплат", text);
+        Assert.Contains("Нет поступлений и выплат", text);
         Assert.Contains("ИТОГО", text);
         Assert.Contains("1 000 000.00", text);
     }

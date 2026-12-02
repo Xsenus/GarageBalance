@@ -93,6 +93,10 @@ public sealed class ReportService(
                     readings.Count);
             })
             .ToList();
+        var serviceLinks = await consolidatedMonthlyReportQuery.GetServiceFundLinksAsync(
+            monthlyData.IncomeBreakdownByMonth.Where(row => row.TypeId.HasValue).Select(row => row.TypeId!.Value).Distinct().ToArray(),
+            monthlyData.ExpenseBreakdownByMonth.Where(row => row.TypeId.HasValue).Select(row => row.TypeId!.Value).Distinct().ToArray(),
+            cancellationToken);
         var monthlyRows = monthlyData.MonthlyRows
             .Select(row =>
             {
@@ -111,7 +115,8 @@ public sealed class ReportService(
                     row.BankBalanceOpening,
                     row.BankBalanceClosing,
                     incomeRows ?? [],
-                    expenseRows ?? []);
+                    expenseRows ?? [],
+                    ConsolidatedServiceFlows.Build(incomeRows ?? [], expenseRows ?? [], serviceLinks));
             })
             .ToList();
 
@@ -373,25 +378,20 @@ public sealed class ReportService(
         }
         var rows = report.MonthlyRows.SelectMany(month =>
         {
-            var incomeRows = month.IncomeBreakdown ?? [];
-            var expenseRows = month.ExpenseBreakdown ?? [];
-            var detailCount = Math.Max(incomeRows.Count, expenseRows.Count);
-            var detailRows = Enumerable.Range(0, detailCount)
-                .Select(index => (IReadOnlyList<XlsxCell>)
+            var flows = ConsolidatedServiceFlows.ForMonth(month);
+            var detailRows = flows.Select((flow, index) => (IReadOnlyList<XlsxCell>)
                 [
                     XlsxCell.Text(index == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
-                    XlsxCell.Text(index < incomeRows.Count ? incomeRows[index].Name : string.Empty),
-                    index < incomeRows.Count ? XlsxCell.Number(incomeRows[index].Amount) : XlsxCell.Text(string.Empty),
-                    XlsxCell.Text(index < expenseRows.Count ? expenseRows[index].Name : string.Empty),
-                    index < expenseRows.Count ? XlsxCell.Number(expenseRows[index].Amount) : XlsxCell.Text(string.Empty),
+                    flow.Income.HasValue ? XlsxCell.Number(flow.Income.Value) : XlsxCell.Text(string.Empty),
+                    XlsxCell.Text(flow.ServiceName),
+                    flow.Expense.HasValue ? XlsxCell.Number(flow.Expense.Value) : XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty)
                 ]);
             return detailRows.Append((IReadOnlyList<XlsxCell>)
             [
-                XlsxCell.Text(detailCount == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
-                XlsxCell.Text("ИТОГО"),
+                XlsxCell.Text(flows.Count == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
                 XlsxCell.Number(month.IncomeTotal),
                 XlsxCell.Text("ИТОГО"),
                 XlsxCell.Number(month.ExpenseTotal),
@@ -404,7 +404,7 @@ public sealed class ReportService(
             [
                 new XlsxSheet(
                     "Консолидированный",
-                    ["Месяц", "Наименование", "Поступления", "Наименование", "Выплаты", "Разница", "Остаток по счёту — На начало месяца", "Остаток по счёту — На конец месяца"],
+                    ["Месяц", "Поступления", "Услуга", "Выплаты", "Разница", "Остаток по счёту — На начало месяца", "Остаток по счёту — На конец месяца"],
                     rows)
             ], cancellationToken);
 

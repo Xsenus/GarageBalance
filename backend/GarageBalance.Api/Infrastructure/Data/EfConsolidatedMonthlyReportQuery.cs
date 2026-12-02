@@ -35,6 +35,32 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
     private const int MonthlyPageCategory = 7;
     private const int BankMovementCategory = 8;
 
+    public async Task<IReadOnlyDictionary<Guid, Guid>> GetServiceFundLinksAsync(
+        IReadOnlyCollection<Guid> incomeTypeIds,
+        IReadOnlyCollection<Guid> expenseTypeIds,
+        CancellationToken cancellationToken)
+    {
+        if (incomeTypeIds.Count == 0 || expenseTypeIds.Count == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        var linked = await (
+            from income in dbContext.IncomeTypes.AsNoTracking()
+            join supplier in dbContext.Suppliers.AsNoTracking() on income.DestinationFundId equals supplier.ExpenseFundId
+            where incomeTypeIds.Contains(income.Id) && income.DestinationFundId.HasValue &&
+                !supplier.IsArchived && supplier.ExpenseTypeId.HasValue && expenseTypeIds.Contains(supplier.ExpenseTypeId.Value) &&
+                !dbContext.IncomeTypes.Any(other => !other.IsArchived && other.Id != income.Id && other.DestinationFundId == income.DestinationFundId) &&
+                !dbContext.Suppliers.Any(other => !other.IsArchived && other.ExpenseTypeId.HasValue &&
+                    ((other.ExpenseFundId == supplier.ExpenseFundId && other.ExpenseTypeId != supplier.ExpenseTypeId) ||
+                     (other.ExpenseTypeId == supplier.ExpenseTypeId && other.ExpenseFundId != supplier.ExpenseFundId)))
+            select new { IncomeTypeId = income.Id, ExpenseTypeId = supplier.ExpenseTypeId!.Value })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return linked.ToDictionary(link => link.IncomeTypeId, link => link.ExpenseTypeId);
+    }
+
     public async Task<ConsolidatedMonthlyReportData> GetMonthlyDataAsync(
         DateOnly periodFrom,
         DateOnly periodTo,

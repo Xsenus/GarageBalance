@@ -2,6 +2,11 @@ namespace GarageBalance.Api.Application.Reports;
 
 public interface IConsolidatedMonthlyReportQuery
 {
+    Task<IReadOnlyDictionary<Guid, Guid>> GetServiceFundLinksAsync(
+        IReadOnlyCollection<Guid> incomeTypeIds,
+        IReadOnlyCollection<Guid> expenseTypeIds,
+        CancellationToken cancellationToken);
+
     Task<ConsolidatedMonthlyReportData> GetMonthlyDataAsync(
         DateOnly periodFrom,
         DateOnly periodTo,

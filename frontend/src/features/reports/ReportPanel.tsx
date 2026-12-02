@@ -1114,28 +1114,24 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     if (activeReportTab === 'consolidated') {
       const [report, primaryLoading, refreshing] = getReportView(consolidatedReport, consolidatedReportLoading, consolidatedReportError)
       const reportRows = (report?.monthlyRows ?? []).flatMap((month) => {
-        const incomeRows = month.incomeBreakdown ?? []
-        const expenseRows = month.expenseBreakdown ?? []
-        const detailCount = Math.max(incomeRows.length, expenseRows.length)
-        const details = Array.from({ length: detailCount }, (_, index) => {
-          const incomeRow = incomeRows[index]
-          const expenseRow = expenseRows[index]
-          return [
-            index === 0 ? formatMonth(month.accountingMonth) : '',
-            incomeRow?.name ?? '',
-            incomeRow ? formatMoney(incomeRow.amount) : '',
-            expenseRow?.name ?? '',
-            expenseRow ? formatMoney(expenseRow.amount) : '',
-            '',
-            '',
-            '',
-          ]
-        })
+        const flows = month.serviceRows ?? [
+          ...(month.incomeBreakdown ?? []).map((row) => ({ serviceName: row.name, income: row.amount, expense: null })),
+          ...(month.expenseBreakdown ?? []).map((row) => ({ serviceName: row.name, income: null, expense: row.amount })),
+        ]
+        const detailCount = flows.length
+        const details = flows.map((flow, index) => [
+          index === 0 ? formatMonth(month.accountingMonth) : '',
+          flow.income === null ? '' : formatMoney(flow.income),
+          flow.serviceName,
+          flow.expense === null ? '' : formatMoney(flow.expense),
+          '',
+          '',
+          '',
+        ])
         return [
           ...details,
           [
             detailCount === 0 ? formatMonth(month.accountingMonth) : '',
-            'ИТОГО',
             formatMoney(month.incomeTotal),
             'ИТОГО',
             formatMoney(month.expenseTotal),
@@ -1156,7 +1152,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           {renderReportError(consolidatedReportError, consolidatedReportLoading)}
           {renderReportTable(
             'Консолидированный отчет',
-            [{ label: 'Месяц', sortField: 'accountingMonth' }, 'Наименование поступления', 'Поступления', 'Наименование выплаты', 'Выплаты', 'Разница', 'Остаток по счёту — На начало месяца', 'Остаток по счёту — На конец месяца'],
+            [{ label: 'Месяц', sortField: 'accountingMonth' }, 'Поступления', 'Услуга', 'Выплаты', 'Разница', 'Остаток по счёту — На начало месяца', 'Остаток по счёту — На конец месяца'],
             reportRows,
             undefined,
             { tab: 'consolidated', disabled: consolidatedReportLoading },
