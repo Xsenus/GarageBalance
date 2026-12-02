@@ -227,6 +227,8 @@ export type SupplierAccrualDto = {
   documentNumber: string | null
   comment: string | null
   isCanceled: boolean
+  expenseFundId?: string | null
+  expenseFundName?: string | null
 }
 
 export type MeterReadingDto = {
