@@ -236,7 +236,7 @@ public sealed class PostgreSqlAccountingLifecycleIntegrationTests
         Assert.True(bank.Succeeded, bank.ErrorMessage);
         Assert.Equal(400m, bank.Value!.Total);
         Assert.True(fees.Succeeded, fees.ErrorMessage);
-        Assert.Empty(fees.Value!.Rows);
+        Assert.Empty(fees.Value!.SummaryRows);
         Assert.Equal((0m, 0m, 0m), (fees.Value.AccruedTotal, fees.Value.CollectedTotal, fees.Value.DebtTotal));
 
         await AssertExportsAsync(
