@@ -11,20 +11,20 @@ internal static class ConsolidatedServiceFlows
         IReadOnlyDictionary<Guid, Guid> fundLinks)
     {
         var matches = new Dictionary<NamedAmountTotalDto, NamedAmountTotalDto>();
-        var remainingExpenses = expense.ToList();
+        var matchedExpenses = new HashSet<NamedAmountTotalDto>();
         foreach (var row in income)
         {
             if (row.TypeId is Guid id && fundLinks.TryGetValue(id, out var expenseId) &&
-                remainingExpenses.Find(item => item.TypeId == expenseId) is { } match)
+                expense.FirstOrDefault(item => item.TypeId == expenseId && !matchedExpenses.Contains(item)) is { } match)
             {
                 matches.Add(row, match);
-                remainingExpenses.Remove(match);
+                matchedExpenses.Add(match);
             }
         }
 
         var unmatchedIncome = income.Where(row => !matches.ContainsKey(row)).ToList();
         var incomeByName = unmatchedIncome.ToLookup(row => row.Name.Trim(), StringComparer.OrdinalIgnoreCase);
-        var expensesByName = remainingExpenses.ToLookup(row => row.Name.Trim(), StringComparer.OrdinalIgnoreCase);
+        var expensesByName = expense.Where(row => !matchedExpenses.Contains(row)).ToLookup(row => row.Name.Trim(), StringComparer.OrdinalIgnoreCase);
         foreach (var group in incomeByName)
         {
             var candidates = expensesByName[group.Key];
@@ -33,12 +33,12 @@ internal static class ConsolidatedServiceFlows
                 var row = group.Single();
                 var match = candidates.Single();
                 matches.Add(row, match);
-                remainingExpenses.Remove(match);
+                matchedExpenses.Add(match);
             }
         }
 
         return income.Select(row => new ConsolidatedServiceFlowDto(row.Name, row.Amount, matches.GetValueOrDefault(row)?.Amount))
-            .Concat(remainingExpenses.Select(row => new ConsolidatedServiceFlowDto(row.Name, null, row.Amount)))
+            .Concat(expense.Where(row => !matchedExpenses.Contains(row)).Select(row => new ConsolidatedServiceFlowDto(row.Name, null, row.Amount)))
             .OrderBy(row => row.ServiceName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
