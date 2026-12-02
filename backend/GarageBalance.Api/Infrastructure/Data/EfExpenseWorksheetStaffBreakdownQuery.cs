@@ -55,17 +55,18 @@ internal static class EfExpenseWorksheetStaffBreakdownQuery
         var businessTimeZone = TimeZoneInfo.FindSystemTimeZoneById(businessTimeZoneId);
         var staffCreatedMonth = MonthPeriod.Normalize(DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(staffMember.CreatedAtUtc, businessTimeZone).DateTime));
-        var salaryMonthFrom = staffCreatedMonth > monthFrom ? staffCreatedMonth : monthFrom;
         var ratePeriods = await dbContext.StaffSalaryRatePeriods.AsNoTracking()
             .Where(period => period.StaffMemberId == staffMemberId && period.EffectiveFrom <= salaryMonthTo)
             .OrderBy(period => period.EffectiveFrom)
             .ToListAsync(cancellationToken);
         var employmentPeriods = await dbContext.StaffEmploymentPeriods.AsNoTracking()
-            .Where(period => period.StaffMemberId == staffMemberId && period.EffectiveFrom < salaryMonthTo.AddMonths(1))
+            .Where(period => period.StaffMemberId == staffMemberId)
             .OrderBy(period => period.EffectiveFrom)
             .ToListAsync(cancellationToken);
         var staffUpdatedMonth = MonthPeriod.Normalize(DateOnly.FromDateTime(
             TimeZoneInfo.ConvertTime(staffMember.UpdatedAtUtc, businessTimeZone).DateTime));
+        var accountingStart = StaffSalaryTimeline.GetAccountingStartMonth(staffCreatedMonth, ratePeriods);
+        var salaryMonthFrom = accountingStart > monthFrom ? accountingStart : monthFrom;
         var salaryEntries = new List<ExpenseWorksheetSupplierBreakdownEntryData>();
         for (var month = salaryMonthFrom; month <= salaryMonthTo; month = month.AddMonths(1))
         {

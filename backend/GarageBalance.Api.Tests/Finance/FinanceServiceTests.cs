@@ -1096,6 +1096,61 @@ public sealed partial class FinanceServiceTests
     }
 
     [Fact]
+    public async Task BackdatedSalaryRates_AppearInOpeningDebtCanBeEditedAndRemainPayable()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.SeedAsync();
+        var context = database.Context;
+        var july = new DateOnly(2026, 7, 1);
+        var november = new DateOnly(2026, 11, 1);
+        var december = new DateOnly(2026, 12, 1);
+        var staff = new StaffMember
+        {
+            FullName = "Тестовый сотрудник",
+            Department = new StaffDepartment { Name = "Тестовый отдел" },
+            Rate = 200m,
+            CreatedAtUtc = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        if (!await context.ExpenseTypes.AnyAsync(item => item.Code == "salary"))
+        {
+            context.ExpenseTypes.Add(new ExpenseType { Name = "Зарплата", Code = "salary" });
+        }
+        context.AddRange(
+            staff,
+            new StaffEmploymentPeriod { StaffMember = staff, EffectiveFrom = july },
+            new StaffSalaryRatePeriod { StaffMember = staff, EffectiveFrom = july, Rate = 100m },
+            new StaffSalaryRatePeriod { StaffMember = staff, EffectiveFrom = november, Rate = 200m },
+            new CashBankTransfer { TransferDate = december, Amount = 500m });
+        await context.SaveChangesAsync();
+
+        var today = december.AddDays(20);
+        var service = FinanceServiceTestFactory.Create(context, businessDate: today);
+        var before = await service.GetExpenseWorksheetAsync(new(november), CancellationToken.None);
+        Assert.True(before.Succeeded, before.ErrorMessage);
+        var novemberRow = Assert.Single(before.Value!.Rows, row => row.StaffMemberId == staff.Id);
+        Assert.Equal(400m, novemberRow.OpeningDebt);
+        Assert.Equal(200m, novemberRow.BaseAccrualAmount);
+
+        var edited = await service.UpdateStaffSalaryAccrualAsync(staff.Id,
+            new(november, 210m, 200m, "Исправление начисления"), null, CancellationToken.None);
+        Assert.True(edited.Succeeded, edited.ErrorMessage);
+        var payment = await service.CreateStaffPaymentAsync(
+            new(staff.Id, today, november, 50m, null, null, ExpensePaymentSources.Bank), null, CancellationToken.None);
+        Assert.True(payment.Succeeded, payment.ErrorMessage);
+        Assert.Equal(ExpensePaymentSources.Bank, payment.Value!.ExpensePaymentSource);
+
+        var after = await service.GetExpenseWorksheetAsync(new(december), CancellationToken.None);
+        Assert.True(after.Succeeded, after.ErrorMessage);
+        var decemberRow = Assert.Single(after.Value!.Rows, row => row.StaffMemberId == staff.Id);
+        Assert.Equal(560m, decemberRow.OpeningDebt);
+        Assert.Equal(200m, decemberRow.BaseAccrualAmount);
+
+        var batch = await new EfExpenseBatchStaffDebtQuery(context, new TestBusinessDateProvider(today))
+            .GetAsync([staff.Id], december, december, CancellationToken.None);
+        Assert.Equal([100m, 100m, 100m, 100m, 160m, 200m], batch.Select(row => row.RemainingAmount).ToArray());
+    }
+
+    [Fact]
     public async Task CreateStaffPaymentAsync_CreatesExpenseOperationWithAuditAndAvailableAmountCheck()
     {
         await using var database = await TestDatabase.CreateAsync();

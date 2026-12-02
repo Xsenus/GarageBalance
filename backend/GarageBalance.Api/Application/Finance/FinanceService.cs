@@ -1879,8 +1879,6 @@ public sealed partial class FinanceService(
             staffPenalties.TryGetValue(staffMember.StaffMemberId, out var penaltyAmount);
             staffOpeningBonuses.TryGetValue(staffMember.StaffMemberId, out var openingBonusAmount);
             staffOpeningPenalties.TryGetValue(staffMember.StaffMemberId, out var openingPenaltyAmount);
-            var staffCreatedMonth = MonthPeriod.Normalize(
-                businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
             var baseAccrualAmount = MoneyMath.RoundMoney(staffMember.BaseAccrualAmount);
             var accrualAmount = MoneyMath.RoundMoney(baseAccrualAmount + bonusAmount - penaltyAmount);
             var expenseAmount = MoneyMath.RoundMoney(staffExpenseAmount);
@@ -3810,12 +3808,6 @@ public sealed partial class FinanceService(
         }
 
         var accountingMonth = MonthPeriod.Normalize(request.AccountingMonth);
-        var staffCreatedMonth = MonthPeriod.Normalize(
-            businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
-        if (accountingMonth < staffCreatedMonth)
-        {
-            return FinanceResult<StaffSalaryAdjustmentDto>.Failure("staff_salary_adjustment_month_invalid", "Нельзя выписать премию или штраф за месяц до начала работы сотрудника.");
-        }
         var salaryRate = await GetStaffSalaryRateAsync(staffMember, accountingMonth, cancellationToken);
         if (!salaryRate.HasValue)
         {
@@ -9592,13 +9584,11 @@ public sealed partial class FinanceService(
         CancellationToken cancellationToken)
     {
         var normalizedMonth = MonthPeriod.Normalize(accountingMonth);
-        if (normalizedMonth < MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc)))
-        {
-            return null;
-        }
-
+        var createdMonth = MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
         var salaryState = await staffMemberRepository.GetSalaryStateAsync(staffMember.Id, normalizedMonth, cancellationToken);
-        if (salaryState is null || (salaryState.HasEmploymentHistory && !salaryState.IsEmployed))
+        if (salaryState is null ||
+            (normalizedMonth < createdMonth && (!salaryState.HasApplicableRate || !salaryState.IsEmployed)) ||
+            (salaryState.HasEmploymentHistory && !salaryState.IsEmployed))
         {
             return null;
         }

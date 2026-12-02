@@ -849,8 +849,10 @@ public sealed class EfExpenseWorksheetQuery(
                         ratePeriodsByStaff[row.StaffMemberId.Value].ToList(),
                         employmentPeriodsByStaff[row.StaffMemberId.Value].ToList()),
                     OpeningBaseAccrualAmount = StaffSalaryTimeline.CalculateBaseAccrual(
-                        MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc!.Value)
-                            ?? DateOnly.FromDateTime(row.StaffCreatedAtUtc.Value.UtcDateTime)),
+                        StaffSalaryTimeline.GetAccountingStartMonth(
+                            MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc!.Value)
+                                ?? DateOnly.FromDateTime(row.StaffCreatedAtUtc.Value.UtcDateTime)),
+                            ratePeriodsByStaff[row.StaffMemberId.Value]),
                         monthFrom.AddMonths(-1),
                         row.Amount,
                         MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc.Value)
