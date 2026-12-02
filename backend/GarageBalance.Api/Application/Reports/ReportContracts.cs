@@ -62,7 +62,8 @@ public sealed record FundChangeReportRequest(
     Guid? ActorUserId = null,
     string? SortBy = null,
     string? SortDirection = null,
-    IReadOnlyCollection<Guid>? FundIds = null);
+    IReadOnlyCollection<Guid>? FundIds = null,
+    bool ManualOnly = false);
 
 public sealed record CashPaymentReportRequest(
     DateOnly? DateFrom,

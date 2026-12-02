@@ -2129,6 +2129,53 @@ public sealed class ReportServiceTests
     }
 
     [Fact]
+    public async Task FundChanges_ManualFilterWorksWithSqlite()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await AssertManualFundChangesAsync(database.Context);
+    }
+
+    [PostgreSqlFact]
+    public async Task FundChanges_ManualFilterWorksWithPostgreSql()
+    {
+        await using var database = await PostgreSqlTestDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        await AssertManualFundChangesAsync(context);
+    }
+
+    private static async Task AssertManualFundChangesAsync(GarageBalanceDbContext context)
+    {
+        var fund = new Fund { Name = "Тест ручных операций", NormalizedName = "ТЕСТ РУЧНЫХ ОПЕРАЦИЙ" };
+        var timestamp = new DateTimeOffset(2046, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var manual = new FundOperation
+        {
+            Fund = fund, Amount = 123m, OperationKind = FundOperationKinds.Deposit,
+            CreatedAtUtc = timestamp, Reason = "Ручное пополнение"
+        };
+        var automatic = new FundOperation
+        {
+            Fund = fund, Amount = 80m, OperationKind = FundOperationKinds.Withdraw,
+            CreatedAtUtc = timestamp, Reason = "Корректировка остатка счёта"
+        };
+        context.AddRange(manual, automatic, new GarageBalance.Api.Domain.Audit.AuditEvent
+        {
+            Action = "fund.operation_deposited", EntityType = "fund_operation",
+            EntityId = manual.Id.ToString(), Summary = "Пополнение из формы «Фонды»"
+        });
+        await context.SaveChangesAsync();
+        var service = CreateService(context);
+        var result = await service.GetFundChangeReportAsync(
+            new FundChangeReportRequest(new DateOnly(2046, 6, 1), new DateOnly(2046, 6, 30), null,
+                FundIds: [fund.Id], ManualOnly: true), CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(manual.Id, Assert.Single(result.Value!.Rows).OperationId);
+        Assert.Equal(123m, result.Value.DepositTotal);
+        Assert.Equal(0m, result.Value.WithdrawalTotal);
+        Assert.Equal(1, result.Value.RowCount);
+    }
+
+    [Fact]
     public async Task FundChangeQuery_LoadsPagedRowsAndActorsInOneSqliteSelect()
     {
         var commandCounter = new SelectCommandCounter();

@@ -10,7 +10,8 @@ public interface IFundChangeReportQuery
         int? limit,
         ReportSort sort,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? fundIds = null);
+        IReadOnlyCollection<Guid>? fundIds = null,
+        bool manualOnly = false);
 }
 
 public sealed record FundChangeReportData(

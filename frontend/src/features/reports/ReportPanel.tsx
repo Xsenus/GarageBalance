@@ -357,6 +357,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     else dismissToast()
   }, [dismissToast, reportPeriodError, showToast])
   const [selectedFundIds, setSelectedFundIds] = useState<string[]>([])
+  const [manualFundChangesOnly, setManualFundChangesOnly] = useState(false)
   const [fundFilterOptions, setFundFilterOptions] = useState<ReportFilterOption[]>([])
   const [selectedGarageIds, setSelectedGarageIds] = useState<string[]>([])
   const [garageFiltersOpen, setGarageFiltersOpen] = useState(false)
@@ -441,7 +442,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     cashPayments: [dateFilters.cashPayments, reportSorts.cashPayments],
     bankDeposits: [dateFilters.bankDeposits, reportSorts.bankDeposits],
     fees: [selectedFeeEntryIds, reportSorts.fees],
-    funds: [dateFilters.funds, selectedFundIds, reportSorts.funds],
+    funds: [dateFilters.funds, selectedFundIds, manualFundChangesOnly, reportSorts.funds],
   }[activeReportTab]
   const currentReportQuery = JSON.stringify([auth.accessToken, reportQueryCriteria])
 
@@ -680,6 +681,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
         return reportClient.getFundChangeReport(auth.accessToken, {
           ...filter,
           fundIds: selectedFundIds,
+          manualOnly: manualFundChangesOnly || undefined,
           offset: 0,
           limit: reportFullViewLimit,
           sortBy: sort?.field,
@@ -689,7 +691,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
         reportQueries.set(report, currentReportQuery)
         setFundChangeReport(report)
       }, setFundChangeReportLoading, setFundChangeReportError)
-  }, [activeReportTab, auth.accessToken, currentReportQuery, reportPeriodError, dateFilters.funds, reportClient, reportQueries, reportReloadRevision, reportSorts.funds, selectedFundIds])
+  }, [activeReportTab, auth.accessToken, currentReportQuery, reportPeriodError, dateFilters.funds, manualFundChangesOnly, reportClient, reportQueries, reportReloadRevision, reportSorts.funds, selectedFundIds])
 
   const feeVariationLabel = selectedFeeEntryIds.length === 0 ? 'Все сборы' : `Выбрано сборов: ${selectedFeeEntryIds.length}`
 
@@ -943,7 +945,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   async function downloadDatedReport(type: 'cashPayments' | 'bankDeposits' | 'funds', extension: 'xlsx' | 'pdf') {
     const filter = dateFilters[type]
     const sort = reportSorts[type]
-    const params = { ...filter, fundIds: type === 'funds' ? selectedFundIds : undefined, sortBy: sort?.field, sortDirection: sort?.direction }
+    const params = { ...filter, fundIds: type === 'funds' ? selectedFundIds : undefined, manualOnly: type === 'funds' && manualFundChangesOnly ? true : undefined, sortBy: sort?.field, sortDirection: sort?.direction }
     const exportKey = `${type}-${extension}`
     setReportExporting(exportKey)
     try {
@@ -1660,6 +1662,10 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
       <ReportWorkbookSheet title="Отчёт по изменению фондов">
         {renderPeriodFilter('funds', { from: 'С', to: 'По', extra: <ReportCheckboxMultiSelect label="Фонды" ariaLabel="Фонды отчета" allLabel="Все фонды" placeholder="Выберите фонды" resultsAriaLabel="Доступные фонды" selectedAriaLabel="Выбранные фонды" options={fundFilterOptions} loadOptions={loadFundFilterOptions} selectedValues={selectedFundIds} onChange={setSelectedFundIds} openOnFocus />, actions: renderReportExports('funds', (extension) => downloadDatedReport('funds', extension)) })}
         {renderReportLoadingState(primaryLoading, refreshing)}
+        <label className="report-workbook-comment">
+          <input type="checkbox" checked={manualFundChangesOnly} onChange={(event) => setManualFundChangesOnly(event.target.checked)} />
+          {' '}Только ручные операции из раздела «Фонды»
+        </label>
         {renderReportError(fundChangeReportError, fundChangeReportLoading)}
         {report ? (
           <div className="report-workbook-summary-row">
