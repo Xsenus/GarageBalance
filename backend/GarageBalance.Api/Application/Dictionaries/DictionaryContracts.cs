@@ -193,7 +193,8 @@ public sealed record UpsertStaffMemberRequest(
     Guid DepartmentId,
     [Range(0, 999999999)] decimal Rate,
     DateOnly? EmploymentStartDate = null,
-    DateOnly? EmploymentEndDate = null);
+    DateOnly? EmploymentEndDate = null,
+    DateOnly? RateEffectiveFrom = null);
 
 public sealed record AccountingTypeDto(
     Guid Id,

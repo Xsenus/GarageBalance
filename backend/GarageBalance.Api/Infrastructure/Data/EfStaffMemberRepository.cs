@@ -163,6 +163,7 @@ public sealed class EfStaffMemberRepository(GarageBalanceDbContext dbContext) : 
 
     public Task<StaffMember?> FindActiveAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.StaffMembers.Include(member => member.Department).Include(member => member.EmploymentPeriods)
+            .Include(member => member.SalaryRatePeriods).AsSplitQuery()
             .SingleOrDefaultAsync(member => member.Id == id && !member.IsArchived, cancellationToken);
 
     public Task<StaffMember?> FindAsync(Guid id, CancellationToken cancellationToken) =>

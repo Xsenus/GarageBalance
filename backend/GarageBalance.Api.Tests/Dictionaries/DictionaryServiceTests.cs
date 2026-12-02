@@ -2048,6 +2048,32 @@ public sealed class DictionaryServiceTests
     }
 
     [Fact]
+    public async Task StaffMemberSalaryRateCanBeCorrectedForAnEarlierMonth()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var service = DictionaryServiceTestFactory.Create(database.Context);
+        var july = new DateOnly(2026, 7, 1);
+        var november = new DateOnly(2026, 11, 1);
+        var department = await service.CreateStaffDepartmentAsync(new UpsertStaffDepartmentRequest("Охрана"), null, CancellationToken.None);
+        var request = new UpsertStaffMemberRequest("Тестовый сотрудник", department.Value!.Id, 10_000m, july);
+        var member = await service.CreateStaffMemberAsync(request, null, CancellationToken.None);
+
+        var newer = await service.UpdateStaffMemberAsync(member.Value!.Id,
+            request with { Rate = 20_000m, RateEffectiveFrom = november }, null, CancellationToken.None);
+        var earlier = await service.UpdateStaffMemberAsync(member.Value.Id,
+            request with { Rate = 12_000m, RateEffectiveFrom = july }, null, CancellationToken.None);
+        var outside = await service.UpdateStaffMemberAsync(member.Value.Id,
+            request with { Rate = 8_000m, RateEffectiveFrom = july.AddMonths(-1) }, null, CancellationToken.None);
+
+        Assert.True(newer.Succeeded);
+        Assert.True(earlier.Succeeded);
+        Assert.Equal(20_000m, earlier.Value!.Rate);
+        Assert.Equal("staff_salary_rate_month_invalid", outside.ErrorCode);
+        var periods = await database.Context.StaffSalaryRatePeriods.OrderBy(period => period.EffectiveFrom).ToListAsync();
+        Assert.Equal([(july, 12_000m), (november, 20_000m)], periods.Select(period => (period.EffectiveFrom, period.Rate)).ToArray());
+    }
+
+    [Fact]
     public async Task StaffMemberEmploymentDates_AreSavedReturnedAndAudited()
     {
         await using var database = await TestDatabase.CreateAsync();

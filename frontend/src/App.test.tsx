@@ -5927,6 +5927,7 @@ describe('App', () => {
     await user.click(within(staffDialog).getByRole('option', { name: nextDepartment.name }))
     await user.clear(within(staffDialog).getByLabelText('Ставка сотрудника'))
     await user.type(within(staffDialog).getByLabelText('Ставка сотрудника'), '45000')
+    await user.type(within(staffDialog).getByLabelText('Месяц начала ставки'), '07.2026')
     const saveButton = within(staffDialog).getByRole('button', { name: /Сохранить/i })
     await user.click(saveButton)
 
@@ -5956,6 +5957,7 @@ describe('App', () => {
       rate: 45000,
       employmentStartDate: '2026-05-15',
       employmentEndDate: '2026-08-20',
+      rateEffectiveFrom: '2026-07-01',
     })))
     const updatedStaffRow = within(staffTable).getByText('Петрова Ольга').closest('[role="row"]')
     if (!updatedStaffRow) {
