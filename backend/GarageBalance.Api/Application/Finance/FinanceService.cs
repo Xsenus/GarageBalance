@@ -3512,6 +3512,76 @@ public sealed partial class FinanceService(
         return FinanceResult<FinancialOperationDto>.Success(await ToDtoAsync(operation, cancellationToken));
     }
 
+    public async Task<FinanceResult<decimal>> UpdateStaffSalaryAccrualAsync(
+        Guid staffMemberId, UpdateStaffSalaryAccrualRequest request, Guid? actorUserId, CancellationToken cancellationToken)
+    {
+        if (payoutMutationPolicy is not null && !(await payoutMutationPolicy.GetAsync(cancellationToken)).EditEnabled)
+        {
+            return FinanceResult<decimal>.Failure("payout_editing_disabled", "Редактирование начислений отключено администратором.");
+        }
+
+        if (ActionCommentRequirementContext.IsRequired && string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_accrual_reason_required", "Укажите основание для изменения оклада.");
+        }
+
+        var staffMember = await staffMemberRepository.FindAsync(staffMemberId, cancellationToken);
+        if (staffMember is null)
+        {
+            return FinanceResult<decimal>.Failure("staff_member_not_found", "Сотрудник не найден.");
+        }
+
+        var month = MonthPeriod.Normalize(request.AccountingMonth);
+        await using var salaryLock = await staffSalaryAdjustmentRepository.AcquireMonthlyLockAsync(staffMemberId, month, cancellationToken);
+        var breakdown = await expenseWorksheetQuery.GetStaffBreakdownAsync(
+            staffMemberId, null, month, month, businessDateProvider.Today, businessDateProvider.TimeZoneId,
+            0, QueryLimits.DefaultPageSize, cancellationToken);
+        if (!breakdown.Items.Any(item => item.EntryKind == "salary"))
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_accrual_not_found", "Оклад за этот месяц ещё не начислен.");
+        }
+
+        var previous = MoneyMath.RoundMoney(breakdown.BaseAccrualTotal);
+        if (previous != MoneyMath.RoundMoney(request.ExpectedAmount))
+        {
+            return FinanceResult<decimal>.Failure("operation_version_conflict", "Сумма оклада уже изменилась. Обновите форму выплат.");
+        }
+
+        var amount = MoneyMath.RoundMoney(request.Amount);
+        if (amount + breakdown.BonusTotal - breakdown.PenaltyTotal < breakdown.ExpenseTotal)
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_adjustment_change_exceeds_available", "Итоговый оклад не может быть меньше проведённых выплат.");
+        }
+        if (amount == previous)
+        {
+            return FinanceResult<decimal>.Success(amount);
+        }
+
+        var salaryOverride = await staffMemberRepository.FindSalaryRatePeriodAsync(staffMemberId, month, cancellationToken, isMonthOverride: true);
+        if (salaryOverride is null)
+        {
+            staffMemberRepository.AddSalaryRatePeriod(new StaffSalaryRatePeriod
+            {
+                StaffMemberId = staffMemberId, EffectiveFrom = month, IsMonthOverride = true, Rate = amount
+            });
+        }
+        else
+        {
+            salaryOverride.Rate = amount;
+        }
+
+        auditEventWriter.Add(new AuditEventWriteRequest(
+            actorUserId, "finance.staff_salary_accrual_updated", "staff_member", staffMemberId.ToString(),
+            Summary: $"Исправлен оклад сотрудника {staffMember.FullName} за {month:MM.yyyy}.",
+            Section: "finance", ActionKind: "update", Reason: NormalizeOptional(request.Reason),
+            OldValues: new Dictionary<string, object?> { ["amount"] = previous },
+            NewValues: new Dictionary<string, object?> { ["amount"] = amount },
+            FieldLabels: FinanceFieldLabels, RelatedAccountingMonth: month.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            RelatedCounterpartyId: staffMemberId.ToString(), RelatedCounterpartyName: staffMember.FullName));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return FinanceResult<decimal>.Success(amount);
+    }
+
     public async Task<FinanceResult<FinancialOperationDto>> CreateStaffPaymentAsync(CreateStaffPaymentRequest request, Guid? actorUserId, CancellationToken cancellationToken)
     {
         var expensePaymentSource = NormalizeExpensePaymentSource(request.ExpensePaymentSource, ExpensePaymentTypes.WithoutReceipt);

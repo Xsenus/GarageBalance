@@ -215,7 +215,7 @@ public sealed class EfExpenseWorksheetQuery(
                 CounterpartyName = (string?)null,
                 TypeId = (Guid?)period.Id,
                 TypeName = (string?)null,
-                TypeCode = (string?)null,
+                TypeCode = period.IsMonthOverride ? "month_override" : null,
                 Amount = period.Rate,
                 IncomeTotal = 0m,
                 BankDepositTotal = 0m,
@@ -781,7 +781,8 @@ public sealed class EfExpenseWorksheetQuery(
                 Id = row.TypeId!.Value,
                 StaffMemberId = row.StaffMemberId!.Value,
                 EffectiveFrom = row.HistoryStartMonth!.Value,
-                Rate = row.Amount
+                Rate = row.Amount,
+                IsMonthOverride = row.TypeCode == "month_override"
             })
             .OrderBy(period => period.EffectiveFrom)
             .ToList();

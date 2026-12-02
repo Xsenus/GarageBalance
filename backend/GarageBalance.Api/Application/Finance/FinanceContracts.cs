@@ -200,6 +200,12 @@ public sealed record UpdateStaffPaymentRequest(
     Guid ExpectedVersion,
     string? ExpensePaymentSource = null);
 
+public sealed record UpdateStaffSalaryAccrualRequest(
+    DateOnly AccountingMonth,
+    [Range(0, 999999999)] decimal Amount,
+    [Range(0, 999999999)] decimal ExpectedAmount,
+    [MaxLength(1000)] string? Reason);
+
 public sealed record CreateStaffSalaryAdjustmentRequest(
     Guid StaffMemberId,
     DateOnly AccountingMonth,

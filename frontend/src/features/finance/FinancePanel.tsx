@@ -3712,6 +3712,8 @@ function PaymentsPrototypePanel({
   const staffPaymentTriggerRef = useRef<HTMLElement | null>(null)
   const expenseQuickPaymentRequestRef = useRef<AbortController | null>(null)
   const [openingExpenseQuickPayment, setOpeningExpenseQuickPayment] = useState(false)
+  const [salaryAccrualEdit, setSalaryAccrualEdit] = useState<{ staffMemberId: string; name: string; month: string; amount: number } | null>(null)
+  const salaryAccrualTriggerRef = useRef<HTMLElement | null>(null)
   const [staffSalaryAdjustmentDialogPreset, setStaffSalaryAdjustmentDialogPreset] = useState<StaffSalaryAdjustmentPrototypeDialogPreset | null>(null)
   const staffSalaryAdjustmentTriggerRef = useRef<HTMLElement | null>(null)
   const [staffSalaryAdjustmentCancel, setStaffSalaryAdjustmentCancel] = useState<StaffSalaryAdjustmentCancelState | null>(null)
@@ -4389,6 +4391,7 @@ function PaymentsPrototypePanel({
 
   function canOpenPayoutContextMenu(row: PaymentPrototypeRow, item?: ExpenseWorksheetSupplierBreakdownEntryDto) {
     if (!canWritePayments || (!payoutEditEnabled && !payoutDeleteEnabled)) return false
+    if (item?.entryKind === 'salary') return payoutEditEnabled && Boolean(row.staffMemberId)
     if (item?.entryKind === 'accrual') return payoutEditEnabled && !item.isCanceled && Boolean(row.supplierId && row.expenseTypeId)
     if (item) return !item.isCanceled && Boolean(item.version) && (item.entryKind === 'payment' || item.entryKind === 'bonus' || item.entryKind === 'penalty')
     return row.rowKind === 'episodic' && Boolean(row.operationId && row.operationVersion)
@@ -4445,6 +4448,11 @@ function PaymentsPrototypePanel({
 
   async function editPayoutTarget(row: PaymentPrototypeRow, item: ExpenseWorksheetSupplierBreakdownEntryDto | undefined, trigger: HTMLTableRowElement) {
     if (!payoutEditEnabled || !canOpenPayoutContextMenu(row, item)) return
+    if (item?.entryKind === 'salary' && row.staffMemberId) {
+      salaryAccrualTriggerRef.current = trigger
+      setSalaryAccrualEdit({ staffMemberId: row.staffMemberId, name: row.counterparty ?? '', month: item.accountingMonth, amount: item.amount })
+      return
+    }
     if (item?.entryKind === 'bonus' || item?.entryKind === 'penalty') {
       await openStaffSalaryAdjustmentEdit(row, item, trigger)
       return
@@ -6523,7 +6531,7 @@ function PaymentsPrototypePanel({
           className="context-menu"
           style={{ left: payoutContextMenu.x, top: payoutContextMenu.y }}
           role="menu"
-          aria-label={`${payoutContextMenu.item?.entryKind === 'accrual' ? 'Действия начисления' : 'Действия выплаты'} ${payoutContextMenu.row.counterparty ?? payoutContextMenu.row.item}`}
+          aria-label={`${(payoutContextMenu.item?.entryKind === 'accrual' || payoutContextMenu.item?.entryKind === 'salary') ? 'Действия начисления' : 'Действия выплаты'} ${payoutContextMenu.row.counterparty ?? payoutContextMenu.row.item}`}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={handleMenuArrowNavigation}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPayoutContextMenu(null) }}
@@ -6535,7 +6543,7 @@ function PaymentsPrototypePanel({
                 <span>Редактировать</span>
               </button>
             ) : null}
-            {payoutDeleteEnabled && payoutContextMenu.item?.entryKind !== 'accrual' ? (
+            {payoutDeleteEnabled && payoutContextMenu.item?.entryKind !== 'accrual' && payoutContextMenu.item?.entryKind !== 'salary' ? (
               <button ref={!payoutEditEnabled ? payoutContextMenuFirstItemRef : undefined} className="context-menu-danger" type="button" role="menuitem" disabled={payoutActionSaving || staffSalaryAdjustmentActionSaving} onClick={deletePayoutContextTarget}>
                 <Trash2 size={15} aria-hidden="true" />
                 <span>Удалить</span>
@@ -6722,6 +6730,26 @@ function PaymentsPrototypePanel({
           onChange={(patch) => setHistoryCancel((value) => value ? { ...value, ...patch, error: null } : value)}
           onClose={closeHistoryCancelDialog}
           onConfirm={confirmHistoryCancel}
+        />
+      ) : null}
+      {salaryAccrualEdit ? (
+        <StaffSalaryAccrualEditDialog
+          name={salaryAccrualEdit.name}
+          month={salaryAccrualEdit.month}
+          amount={salaryAccrualEdit.amount}
+          onClose={() => {
+            setSalaryAccrualEdit(null)
+            restoreFocusAfterClose(salaryAccrualTriggerRef)
+          }}
+          onSave={async (amount, reason) => {
+            await financeClient.updateStaffSalaryAccrual(auth.accessToken, salaryAccrualEdit.staffMemberId, {
+              accountingMonth: salaryAccrualEdit.month,
+              amount,
+              expectedAmount: salaryAccrualEdit.amount,
+              reason,
+            })
+            refreshExpenseWorksheetAfterSave(salaryAccrualEdit.month)
+          }}
         />
       ) : null}
       {staffSalaryAdjustmentDialogPreset ? (
@@ -7627,6 +7655,70 @@ function StaffSalaryAdjustmentCancelDialog({
           <button className="secondary-button danger" type="button" disabled={saving} onClick={onConfirm}>{saving ? 'Отменяем…' : 'Отменить запись'}</button>
           <button ref={cancelRef} className="secondary-button" type="button" disabled={saving} onClick={onClose}>Назад</button>
         </div>
+      </section>
+    </div>
+  )
+}
+
+function StaffSalaryAccrualEditDialog({ name, month, amount, onSave, onClose }: {
+  name: string
+  month: string
+  amount: number
+  onSave: (amount: number, reason: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [actionCommentsRequired] = useActionCommentSettings()
+  const [draft, setDraft] = useState(String(amount))
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const dialogRef = useFocusTrap<HTMLElement>(true)
+  const cancelRef = useFocusOnOpen<HTMLButtonElement>(true)
+  useEscapeKey(!saving, onClose)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const nextAmount = parsePaymentMoney(draft)
+    if (!draft.trim() || !Number.isFinite(nextAmount) || nextAmount < 0) {
+      setError('Укажите сумму оклада не меньше нуля.')
+      return
+    }
+    if (actionCommentsRequired && !reason.trim()) {
+      setError('Укажите основание для изменения оклада.')
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(nextAmount, reason.trim())
+      onClose()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Не удалось сохранить оклад.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section ref={dialogRef} className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-salary-accrual-title">
+        <div className="detail-dialog-header">
+          <div><h3 id="staff-salary-accrual-title">Изменить начисленный оклад</h3><p>{name} · {formatMonth(month)}</p></div>
+        </div>
+        <form className="dictionary-modal-form payments-prototype-modal-form" noValidate onSubmit={submit}>
+          {error ? <FormError>{error}</FormError> : null}
+          <FormField label="Сумма оклада">
+            <MoneyTextInput aria-label="Сумма оклада" value={draft} min={0} required disabled={saving} onValueChange={setDraft} />
+          </FormField>
+          <FormField label="Основание">
+            <textarea aria-label="Основание изменения оклада" value={reason} maxLength={1000} required={actionCommentsRequired} disabled={saving} onChange={(event) => setReason(event.target.value)} />
+          </FormField>
+          <div className="detail-dialog-actions">
+            <button className="secondary-button" type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить изменения'}</button>
+            <button ref={cancelRef} className="ghost-button" type="button" disabled={saving} onClick={onClose}>Отмена</button>
+          </div>
+        </form>
       </section>
     </div>
   )

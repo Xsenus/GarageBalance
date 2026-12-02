@@ -1067,6 +1067,35 @@ public sealed partial class FinanceServiceTests
     }
 
     [Fact]
+    public async Task UpdateStaffSalaryAccrualChangesTheSelectedMonthOnly()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await database.SeedAsync();
+        var department = new StaffDepartment { Name = "Тестовый отдел" };
+        var staffMember = new StaffMember
+        {
+            FullName = "Тестовый сотрудник", Department = department, Rate = 10000m,
+            CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
+        };
+        database.Context.AddRange(department, staffMember);
+        await database.Context.SaveChangesAsync();
+        var service = FinanceServiceTestFactory.Create(database.Context);
+        var month = new DateOnly(2026, 6, 1);
+
+        var edited = await service.UpdateStaffSalaryAccrualAsync(staffMember.Id,
+            new UpdateStaffSalaryAccrualRequest(month, 12000m, 10000m, "Исправление начисления"), null, CancellationToken.None);
+        var stale = await service.UpdateStaffSalaryAccrualAsync(staffMember.Id,
+            new UpdateStaffSalaryAccrualRequest(month, 13000m, 10000m, "Устаревшая сумма"), null, CancellationToken.None);
+
+        Assert.True(edited.Succeeded, edited.ErrorMessage);
+        Assert.Equal("operation_version_conflict", stale.ErrorCode);
+        var repository = new EfStaffMemberRepository(database.Context);
+        Assert.Equal(12000m, (await repository.GetSalaryStateAsync(staffMember.Id, month, CancellationToken.None))!.Rate);
+        Assert.Equal(10000m, (await repository.GetSalaryStateAsync(staffMember.Id, month.AddMonths(1), CancellationToken.None))!.Rate);
+        Assert.Contains(database.Context.AuditEvents, audit => audit.Action == "finance.staff_salary_accrual_updated");
+    }
+
+    [Fact]
     public async Task CreateStaffPaymentAsync_CreatesExpenseOperationWithAuditAndAvailableAmountCheck()
     {
         await using var database = await TestDatabase.CreateAsync();

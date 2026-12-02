@@ -490,7 +490,7 @@ public sealed class GarageBalanceDbContext(DbContextOptions<GarageBalanceDbConte
             entity.ToTable("staff_salary_rate_periods");
             entity.HasKey(period => period.Id);
             entity.Property(period => period.Rate).HasPrecision(18, 2);
-            entity.HasIndex(period => new { period.StaffMemberId, period.EffectiveFrom }).IsUnique();
+            entity.HasIndex(period => new { period.StaffMemberId, period.EffectiveFrom, period.IsMonthOverride }).IsUnique();
             entity.ToTable(table => table.HasCheckConstraint("CK_staff_salary_rate_periods_Rate", "\"Rate\" >= 0"));
             entity.HasOne(period => period.StaffMember)
                 .WithMany(member => member.SalaryRatePeriods)

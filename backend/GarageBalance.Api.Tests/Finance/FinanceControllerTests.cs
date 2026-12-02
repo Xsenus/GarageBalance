@@ -2849,6 +2849,9 @@ public sealed partial class FinanceControllerTests
             return Task.FromResult(ExpenseWorksheetSupplierBreakdownResult);
         }
 
+        public Task<FinanceResult<decimal>> UpdateStaffSalaryAccrualAsync(Guid staffMemberId, UpdateStaffSalaryAccrualRequest request, Guid? actorUserId, CancellationToken cancellationToken) =>
+            Task.FromResult(FinanceResult<decimal>.Success(request.Amount));
+
         public Task<FinanceResult<ExpenseWorksheetStaffBreakdownDto>> GetExpenseWorksheetStaffBreakdownAsync(
             ExpenseWorksheetStaffBreakdownRequest request,
             CancellationToken cancellationToken)

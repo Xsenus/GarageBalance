@@ -39,7 +39,9 @@ public static class StaffSalaryTimeline
     }
 
     public static decimal GetRate(DateOnly month, decimal currentRate, IReadOnlyList<StaffSalaryRatePeriod> ratePeriods) =>
-        ratePeriods.LastOrDefault(period => period.EffectiveFrom <= month)?.Rate ?? currentRate;
+        ratePeriods.FirstOrDefault(period => period.IsMonthOverride && period.EffectiveFrom == month)?.Rate
+        ?? ratePeriods.LastOrDefault(period => !period.IsMonthOverride && period.EffectiveFrom <= month)?.Rate
+        ?? currentRate;
 
     public static bool IsEmployed(
         DateOnly month,
