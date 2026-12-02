@@ -13,6 +13,7 @@ export function getManualChunkName(id: string): string | undefined {
   // Grouping the shell with finance also avoids a third compression dictionary.
   if (/[/\\]src[/\\]features[/\\](finance|funds|import)[/\\]/.test(id)) return 'workspace-finance'
   if (/[/\\]src[/\\]features[/\\]reports[/\\]ReportPanel\./.test(id)) return 'workspace-finance'
+  if (/[/\\]src[/\\]features[/\\]settings[/\\]ReportColumnsPanel\./.test(id)) return 'workspace-finance'
   if (/[/\\]src[/\\]features[/\\]workspace[/\\]AppShell\./.test(id)) return 'workspace-finance'
   if (/[/\\]src[/\\]features[/\\](meterReadings|contractors|dictionaries|tariffs)[/\\]/.test(id)) return 'workspace-operations'
   // Dictionary form metadata is only needed after authentication, not at login.

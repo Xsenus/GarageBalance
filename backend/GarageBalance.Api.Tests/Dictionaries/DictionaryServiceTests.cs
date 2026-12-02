@@ -1407,6 +1407,10 @@ public sealed class DictionaryServiceTests
         var rejected = await finance.CreateSupplierAccrualAsync(
             new(supplierId, additional.ExpenseTypeId, month, 10m, AccrualSources.Manual, null, null), null, CancellationToken.None);
         Assert.False(rejected.Succeeded);
+        var corrected = await finance.UpdateSupplierAccrualAsync(
+            accrual.Value.Id, new(supplierId, additional.ExpenseTypeId, month, 60m, AccrualSources.Manual, null, null), null, CancellationToken.None);
+        Assert.True(corrected.Succeeded, corrected.ErrorMessage);
+        Assert.Equal(heatingFund.Id, corrected.Value!.ExpenseFundId);
         var reactivated = await dictionaries.UpdateSupplierAsync(supplierId, request, null, CancellationToken.None);
         Assert.True(reactivated.Succeeded, reactivated.ErrorMessage);
         Assert.Equal(additional.ExpenseTypeId, Assert.Single((await dictionaries.GetSupplierServicesAsync(supplierId, CancellationToken.None)).Value!).ExpenseTypeId);
