@@ -106,6 +106,36 @@ public sealed class ReportsControllerTests
     }
 
     [Fact]
+    public async Task GarageReportJsonEndpoints_PreserveLargeSelectionAndReadOrExportPaging()
+    {
+        var export = new ReportExportFileDto("garages", "application/octet-stream", [1]);
+        var service = new FakeReportService
+        {
+            GarageResult = ReportResult<GarageDetailReportDto>.Success(CreateGarageReport()),
+            GarageXlsxExportResult = ReportResult<ReportExportFileDto>.Success(export),
+            GaragePdfExportResult = ReportResult<ReportExportFileDto>.Success(export)
+        };
+        var controller = new ReportsController(service);
+        var ids = Enumerable.Range(0, 250).Select(_ => Guid.NewGuid()).ToArray();
+        var filter = new GarageReportFilterRequest(new(2026, 11, 1), new(2026, 11, 30), null, true,
+            25, 50, "garageNumber", "desc", ids);
+
+        Assert.IsType<OkObjectResult>((await controller.QueryGarageReport(filter, CancellationToken.None)).Result);
+        Assert.Equal(ids, service.GarageRequest?.GarageIds);
+        Assert.Equal(25, service.GarageRequest?.Limit);
+        Assert.Equal(50, service.GarageRequest?.Offset);
+
+        Assert.IsType<FileContentResult>(await controller.ExportGarageReportQueryXlsx(filter, CancellationToken.None));
+        Assert.Equal(ids, service.GarageRequest?.GarageIds);
+        Assert.Null(service.GarageRequest?.Limit);
+
+        Assert.IsType<FileContentResult>(await controller.ExportGarageReportQueryPdf(filter, CancellationToken.None));
+        Assert.Equal(ids, service.GarageRequest?.GarageIds);
+        Assert.Equal("garageNumber", service.GarageRequest?.SortBy);
+        Assert.True(service.GarageRequest?.GroupAccruals);
+    }
+
+    [Fact]
     public void GetGarageReport_UsesExpectedGetRoute()
     {
         var method = typeof(ReportsController).GetMethod(nameof(ReportsController.GetGarageReport));

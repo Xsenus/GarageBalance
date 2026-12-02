@@ -101,6 +101,33 @@ public sealed class ReportsController(IReportService reportService) : Controller
             : BadRequest(ApiProblemDetails.Create(result.ErrorCode, result.ErrorMessage, StatusCodes.Status400BadRequest));
     }
 
+    [HttpPost("garages/query")]
+    [ProducesResponseType<GarageDetailReportDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public Task<ActionResult<GarageDetailReportDto>> QueryGarageReport(
+        [FromBody] GarageReportFilterRequest filter, CancellationToken cancellationToken) =>
+        GetGarageReport(filter.MonthFrom, filter.MonthTo, filter.Search, filter.GroupAccruals,
+            filter.Limit, filter.Offset, cancellationToken, filter.SortBy, filter.SortDirection,
+            filter.GarageIds?.ToArray(), filter.OwnerIds?.ToArray(), filter.IncomeTypeIds?.ToArray());
+
+    [HttpPost("garages/query/export/xlsx")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> ExportGarageReportQueryXlsx(
+        [FromBody] GarageReportFilterRequest filter, CancellationToken cancellationToken) =>
+        ExportGarageReportXlsx(filter.MonthFrom, filter.MonthTo, filter.Search, filter.GroupAccruals,
+            cancellationToken, filter.SortBy, filter.SortDirection,
+            filter.GarageIds?.ToArray(), filter.OwnerIds?.ToArray(), filter.IncomeTypeIds?.ToArray());
+
+    [HttpPost("garages/query/export/pdf")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    public Task<IActionResult> ExportGarageReportQueryPdf(
+        [FromBody] GarageReportFilterRequest filter, CancellationToken cancellationToken) =>
+        ExportGarageReportPdf(filter.MonthFrom, filter.MonthTo, filter.Search, filter.GroupAccruals,
+            cancellationToken, filter.SortBy, filter.SortDirection,
+            filter.GarageIds?.ToArray(), filter.OwnerIds?.ToArray(), filter.IncomeTypeIds?.ToArray());
+
     [HttpPost("consolidated/export/xlsx")]
     [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]

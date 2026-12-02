@@ -24,6 +24,19 @@ public sealed record GarageReportRequest(
     IReadOnlyCollection<Guid>? OwnerIds = null,
     IReadOnlyCollection<Guid>? IncomeTypeIds = null);
 
+public sealed record GarageReportFilterRequest(
+    DateOnly? MonthFrom,
+    DateOnly? MonthTo,
+    string? Search,
+    bool GroupAccruals,
+    int? Limit = null,
+    int? Offset = null,
+    string? SortBy = null,
+    string? SortDirection = null,
+    IReadOnlyCollection<Guid>? GarageIds = null,
+    IReadOnlyCollection<Guid>? OwnerIds = null,
+    IReadOnlyCollection<Guid>? IncomeTypeIds = null);
+
 public sealed record IncomeReportRequest(
     DateOnly? DateFrom,
     DateOnly? DateTo,
