@@ -12,6 +12,36 @@ namespace GarageBalance.Api.Tests.Reports;
 public sealed class PostgreSqlReportSortingIntegrationTests
 {
     [PostgreSqlFact]
+    public async Task ConsolidatedCashFlowUsesActualTransactionMonth()
+    {
+        await using var database = await PostgreSqlTestDatabase.CreateAsync();
+        await using var context = database.CreateContext();
+        var month = new DateOnly(2046, 11, 1);
+        context.FinancialOperations.AddRange(
+            new FinancialOperation
+            {
+                OperationKind = FinancialOperationKinds.Income,
+                OperationDate = month.AddDays(29),
+                AccountingMonth = month.AddMonths(-1),
+                Amount = 400m
+            },
+            new FinancialOperation
+            {
+                OperationKind = FinancialOperationKinds.Income,
+                OperationDate = month.AddMonths(1),
+                AccountingMonth = month,
+                Amount = 123m
+            });
+        await context.SaveChangesAsync();
+
+        var data = await new EfConsolidatedMonthlyReportQuery(context).GetMonthlyDataAsync(
+            month, month, CancellationToken.None);
+
+        Assert.Equal(400m, Assert.Single(data.MonthlyRows).IncomeTotal);
+        Assert.Equal(400m, Assert.Single(data.IncomeBreakdownByMonth).Amount);
+    }
+
+    [PostgreSqlFact]
     public async Task AllReportQueriesHonorCancellation()
     {
         await using var database = await PostgreSqlTestDatabase.CreateAsync();

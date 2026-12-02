@@ -37,18 +37,22 @@ export function GarageAccrualActions({ target, accessToken, financeClient, canWr
     if (!action || !canWrite) return
     const controller = new AbortController()
     const request = ++requestRef.current
+    const annualAccrualId = target.row.annualAccrualId
+    const month = annualAccrualId ? undefined : `${target.row.month}-01`
     void financeClient.getAccrualsPage(accessToken, {
       garageId: target.garageId,
       incomeTypeId: target.row.incomeTypeId ?? undefined,
       irregularPaymentId: target.row.irregularPaymentId ?? undefined,
       feeCampaignId: target.row.feeCampaignId ?? undefined,
-      monthFrom: `${target.row.month}-01`,
-      monthTo: `${target.row.month}-01`,
+      accrualId: annualAccrualId ?? undefined,
+      monthFrom: month,
+      monthTo: month,
       includeCanceled: false,
       ...page,
     }, controller.signal).then((result) => {
       if (controller.signal.aborted || request !== requestRef.current) return
       setRecords(result.items.filter((record) => record.garageId === target.garageId && record.incomeTypeId === target.row.incomeTypeId
+        && (!annualAccrualId || record.id === annualAccrualId)
         && (record.irregularPaymentId ?? null) === (target.row.irregularPaymentId ?? null)
         && (record.feeCampaignId ?? null) === (target.row.feeCampaignId ?? null)))
       setTotalCount(result.totalCount)
@@ -73,7 +77,7 @@ export function GarageAccrualActions({ target, accessToken, financeClient, canWr
     </div>
   }
   return <div className="modal-backdrop" role="presentation">
-    <section ref={dialogRef} className="detail-dialog" role="dialog" aria-modal="true" aria-label="Выбор начисления гаража">
+    <section ref={dialogRef} className="detail-dialog garage-accrual-picker" role="dialog" aria-modal="true" aria-label="Выбор начисления гаража">
       <div className="detail-dialog-header"><h3>Выберите начисление: {target.row.service}</h3><button ref={closeButtonRef} className="icon-button" type="button" aria-label="Закрыть выбор начисления" onClick={onClose}><X size={18} aria-hidden="true" /></button></div>
       {loading ? <LoadingSkeleton label="Получаем начисления гаража" rows={3} columns={3} /> : error ? <AsyncErrorState message={error} onRetry={() => { setLoading(true); setError(null); setRetry((value) => value + 1) }} /> : records.length === 0 ? <EmptyState>На этой странице нет начислений выбранной услуги</EmptyState> : <div className="dictionary-table-scroll"><table className="dictionary-table" aria-label="Начисления выбранной услуги"><thead><tr><th>Основание</th><th>Сумма</th><th>Действие</th></tr></thead><tbody>{records.map((record) => <tr key={record.id}>
         <td>{record.basis ?? record.comment ?? record.incomeTypeName}</td><td>{formatMoney(record.amount)}</td><td>{record.feeCampaignId ? <span>Изменяется в карточке сбора</span> : <button className={action === 'cancel' ? 'ghost-button context-menu-danger' : 'secondary-button'} type="button" onClick={() => { onClose(); (action === 'edit' ? onEdit : onCancel)(record) }}>{action === 'edit' ? 'Редактировать' : 'Удалить'}</button>}</td>

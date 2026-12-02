@@ -91,7 +91,7 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
                         .IsRequired()
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("text")
-                        .HasComputedColumnSql("lower(\r\n    coalesce(\"Action\", '') || ' ' ||\r\n    coalesce(\"EntityType\", '') || ' ' ||\r\n    coalesce(\"EntityId\", '') || ' ' ||\r\n    coalesce(\"EntityDisplayName\", '') || ' ' ||\r\n    coalesce(\"RelatedGarageId\", '') || ' ' ||\r\n    coalesce(\"RelatedGarageNumber\", '') || ' ' ||\r\n    coalesce(\"RelatedAccountingMonth\", '') || ' ' ||\r\n    coalesce(\"RelatedCounterpartyId\", '') || ' ' ||\r\n    coalesce(\"RelatedCounterpartyName\", '') || ' ' ||\r\n    coalesce(\"RelatedDocumentId\", '') || ' ' ||\r\n    coalesce(\"RelatedDocumentNumber\", '') || ' ' ||\r\n    coalesce(\"Summary\", '')\r\n)", true);
+                        .HasComputedColumnSql("lower(\n    coalesce(\"Action\", '') || ' ' ||\n    coalesce(\"EntityType\", '') || ' ' ||\n    coalesce(\"EntityId\", '') || ' ' ||\n    coalesce(\"EntityDisplayName\", '') || ' ' ||\n    coalesce(\"RelatedGarageId\", '') || ' ' ||\n    coalesce(\"RelatedGarageNumber\", '') || ' ' ||\n    coalesce(\"RelatedAccountingMonth\", '') || ' ' ||\n    coalesce(\"RelatedCounterpartyId\", '') || ' ' ||\n    coalesce(\"RelatedCounterpartyName\", '') || ' ' ||\n    coalesce(\"RelatedDocumentId\", '') || ' ' ||\n    coalesce(\"RelatedDocumentNumber\", '') || ' ' ||\n    coalesce(\"Summary\", '')\n)", true);
 
                     b.Property<string>("Section")
                         .HasMaxLength(80)
@@ -869,6 +869,9 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
                     b.Property<DateOnly>("EffectiveFrom")
                         .HasColumnType("date");
 
+                    b.Property<bool>("IsMonthOverride")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("Rate")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -878,7 +881,7 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("StaffMemberId", "EffectiveFrom")
+                    b.HasIndex("StaffMemberId", "EffectiveFrom", "IsMonthOverride")
                         .IsUnique();
 
                     b.ToTable("staff_salary_rate_periods", null, t =>
@@ -1112,6 +1115,38 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
                         .HasFilter("\"IsArchived\" = false");
 
                     b.ToTable("supplier_services", (string)null);
+                });
+
+            modelBuilder.Entity("GarageBalance.Api.Domain.Dictionaries.SupplierServiceAssignment", b =>
+                {
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SupplierServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExpenseFundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExpenseTypeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("SupplierId", "SupplierServiceId");
+
+                    b.HasIndex("ExpenseFundId");
+
+                    b.HasIndex("ExpenseTypeId");
+
+                    b.HasIndex("SupplierServiceId");
+
+                    b.HasIndex("SupplierId", "ExpenseTypeId")
+                        .IsUnique()
+                        .HasFilter("\"IsArchived\" = FALSE");
+
+                    b.ToTable("supplier_service_assignments", (string)null);
                 });
 
             modelBuilder.Entity("GarageBalance.Api.Domain.Dictionaries.Tariff", b =>
@@ -3371,6 +3406,41 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("GarageBalance.Api.Domain.Dictionaries.SupplierServiceAssignment", b =>
+                {
+                    b.HasOne("GarageBalance.Api.Domain.Finance.Fund", "ExpenseFund")
+                        .WithMany()
+                        .HasForeignKey("ExpenseFundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GarageBalance.Api.Domain.Dictionaries.ExpenseType", "ExpenseType")
+                        .WithMany()
+                        .HasForeignKey("ExpenseTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GarageBalance.Api.Domain.Dictionaries.Supplier", "Supplier")
+                        .WithMany("AdditionalServices")
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GarageBalance.Api.Domain.Dictionaries.SupplierService", "SupplierService")
+                        .WithMany()
+                        .HasForeignKey("SupplierServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("ExpenseFund");
+
+                    b.Navigation("ExpenseType");
+
+                    b.Navigation("Supplier");
+
+                    b.Navigation("SupplierService");
+                });
+
             modelBuilder.Entity("GarageBalance.Api.Domain.Finance.Accrual", b =>
                 {
                     b.HasOne("GarageBalance.Api.Domain.Dictionaries.FeeCampaign", "FeeCampaign")
@@ -3746,6 +3816,11 @@ namespace GarageBalance.Api.Infrastructure.Data.Migrations
                     b.Navigation("EmploymentPeriods");
 
                     b.Navigation("SalaryRatePeriods");
+                });
+
+            modelBuilder.Entity("GarageBalance.Api.Domain.Dictionaries.Supplier", b =>
+                {
+                    b.Navigation("AdditionalServices");
                 });
 
             modelBuilder.Entity("GarageBalance.Api.Domain.Dictionaries.SupplierGroup", b =>

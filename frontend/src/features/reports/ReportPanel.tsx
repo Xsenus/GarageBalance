@@ -357,6 +357,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     else dismissToast()
   }, [dismissToast, reportPeriodError, showToast])
   const [selectedFundIds, setSelectedFundIds] = useState<string[]>([])
+  const [manualFundChangesOnly, setManualFundChangesOnly] = useState(false)
   const [fundFilterOptions, setFundFilterOptions] = useState<ReportFilterOption[]>([])
   const [selectedGarageIds, setSelectedGarageIds] = useState<string[]>([])
   const [garageFiltersOpen, setGarageFiltersOpen] = useState(false)
@@ -409,6 +410,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   const [feeReportError, setFeeReportError] = useState<string | null>(null)
   const [feeDebtorsVisible, setFeeDebtorsVisible] = useState(false)
   const [feeDetailMode, setFeeDetailMode] = useState<'debtors' | 'all'>('debtors')
+  const [feeDetailOrigin, setFeeDetailOrigin] = useState<{ selectedIds: string[]; showGarages: boolean; mode: 'debtors' | 'all' } | null>(null)
   const [garageAccrualsGrouped, setGarageAccrualsGrouped] = useState(false)
   const [incomePaymentsGrouped, setIncomePaymentsGrouped] = useState(true)
   const [reportExporting, setReportExporting] = useState<string | null>(null)
@@ -426,10 +428,11 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   useEscapeKey(garageQuickListEditor !== null && !garageQuickListSaving, () => setGarageQuickListEditor(null))
   useEscapeKey(garageQuickListDeleteTarget !== null && !garageQuickListSaving, () => setGarageQuickListDeleteTarget(null))
   const garageFiltersRef = useCloseOnOutsidePointer<HTMLDetailsElement>(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, setGarageFiltersOpen)
-  useEscapeKey(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, () => {
+  function closeGarageFilters() {
     setGarageFiltersOpen(false)
     garageFiltersRef.current?.querySelector('summary')?.focus()
-  })
+  }
+  useEscapeKey(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, closeGarageFilters)
 
   const reportQueryCriteria = {
     consolidated: [monthlyFilters.consolidated, reportSorts.consolidated],
@@ -441,7 +444,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     cashPayments: [dateFilters.cashPayments, reportSorts.cashPayments],
     bankDeposits: [dateFilters.bankDeposits, reportSorts.bankDeposits],
     fees: [selectedFeeEntryIds, reportSorts.fees],
-    funds: [dateFilters.funds, selectedFundIds, reportSorts.funds],
+    funds: [dateFilters.funds, selectedFundIds, manualFundChangesOnly, reportSorts.funds],
   }[activeReportTab]
   const currentReportQuery = JSON.stringify([auth.accessToken, reportQueryCriteria])
 
@@ -680,6 +683,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
         return reportClient.getFundChangeReport(auth.accessToken, {
           ...filter,
           fundIds: selectedFundIds,
+          manualOnly: manualFundChangesOnly || undefined,
           offset: 0,
           limit: reportFullViewLimit,
           sortBy: sort?.field,
@@ -689,7 +693,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
         reportQueries.set(report, currentReportQuery)
         setFundChangeReport(report)
       }, setFundChangeReportLoading, setFundChangeReportError)
-  }, [activeReportTab, auth.accessToken, currentReportQuery, reportPeriodError, dateFilters.funds, reportClient, reportQueries, reportReloadRevision, reportSorts.funds, selectedFundIds])
+  }, [activeReportTab, auth.accessToken, currentReportQuery, reportPeriodError, dateFilters.funds, manualFundChangesOnly, reportClient, reportQueries, reportReloadRevision, reportSorts.funds, selectedFundIds])
 
   const feeVariationLabel = selectedFeeEntryIds.length === 0 ? 'Все сборы' : `Выбрано сборов: ${selectedFeeEntryIds.length}`
 
@@ -943,7 +947,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   async function downloadDatedReport(type: 'cashPayments' | 'bankDeposits' | 'funds', extension: 'xlsx' | 'pdf') {
     const filter = dateFilters[type]
     const sort = reportSorts[type]
-    const params = { ...filter, fundIds: type === 'funds' ? selectedFundIds : undefined, sortBy: sort?.field, sortDirection: sort?.direction }
+    const params = { ...filter, fundIds: type === 'funds' ? selectedFundIds : undefined, manualOnly: type === 'funds' && manualFundChangesOnly ? true : undefined, sortBy: sort?.field, sortDirection: sort?.direction }
     const exportKey = `${type}-${extension}`
     setReportExporting(exportKey)
     try {
@@ -1046,6 +1050,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     footer?: Array<ReactNode>,
     sortOptions?: { tab: ReportWorkbookTab; disabled?: boolean; totalCount?: number },
     emptyMessage?: string,
+    groupStartRows?: ReadonlySet<number>,
   ) {
     if (reportPeriodError) return null
     const normalizedColumns = columns.map((column) => typeof column === 'string' ? { label: column } : column)
@@ -1088,7 +1093,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             })}
           </div>
           {rows.map((row, rowIndex) => (
-            <div className="report-workbook-row" role="row" style={{ '--report-columns': normalizedColumns.length } as CSSProperties} key={`${ariaLabel}-${rowIndex}`}>
+            <div className={groupStartRows?.has(rowIndex) ? 'report-workbook-row report-workbook-row--group-start' : 'report-workbook-row'} role="row" style={{ '--report-columns': normalizedColumns.length } as CSSProperties} key={`${ariaLabel}-${rowIndex}`}>
               {row.map((cell, cellIndex) => <span role="cell" key={`${ariaLabel}-${rowIndex}-${cellIndex}`}>{cell}</span>)}
             </div>
           ))}
@@ -1113,29 +1118,29 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     if (activeReportTab === 'dailyServices' || activeReportTab === 'serviceDebt') return <ReportWorkbookSheet title={activeReportTab === 'serviceDebt' ? 'Задолженность' : 'Оплата по услугам'}><ServiceReportPanel key={`${activeReportTab}-${auth.accessToken}`} kind={activeReportTab === 'serviceDebt' ? 'debt' : 'payments'} accessToken={auth.accessToken} canRead={auth.user.permissions.includes('reports.read')} dictionaryClient={dictionaryClient} initialQuery={activeReportTab === 'serviceDebt' ? serviceDebtQuery : servicePaymentQuery} onQueryChange={activeReportTab === 'serviceDebt' ? setServiceDebtQuery : setServicePaymentQuery} initialSelectedGarage={activeReportTab === 'serviceDebt' ? debtSelectedGarage : paymentSelectedGarage} onSelectedGarageChange={activeReportTab === 'serviceDebt' ? setDebtSelectedGarage : setPaymentSelectedGarage} /></ReportWorkbookSheet>
     if (activeReportTab === 'consolidated') {
       const [report, primaryLoading, refreshing] = getReportView(consolidatedReport, consolidatedReportLoading, consolidatedReportError)
+      const monthStartRows = new Set<number>()
+      let rowOffset = 0
       const reportRows = (report?.monthlyRows ?? []).flatMap((month) => {
-        const incomeRows = month.incomeBreakdown ?? []
-        const expenseRows = month.expenseBreakdown ?? []
-        const detailCount = Math.max(incomeRows.length, expenseRows.length)
-        const details = Array.from({ length: detailCount }, (_, index) => {
-          const incomeRow = incomeRows[index]
-          const expenseRow = expenseRows[index]
-          return [
-            index === 0 ? formatMonth(month.accountingMonth) : '',
-            incomeRow?.name ?? '',
-            incomeRow ? formatMoney(incomeRow.amount) : '',
-            expenseRow?.name ?? '',
-            expenseRow ? formatMoney(expenseRow.amount) : '',
-            '',
-            '',
-            '',
-          ]
-        })
+        if (rowOffset > 0) monthStartRows.add(rowOffset)
+        const flows = month.serviceRows ?? [
+          ...(month.incomeBreakdown ?? []).map((row) => ({ serviceName: row.name, income: row.amount, expense: null })),
+          ...(month.expenseBreakdown ?? []).map((row) => ({ serviceName: row.name, income: null, expense: row.amount })),
+        ]
+        const detailCount = flows.length
+        rowOffset += detailCount + 1
+        const details = flows.map((flow, index) => [
+          index === 0 ? formatMonth(month.accountingMonth) : '',
+          flow.income === null ? '' : formatMoney(flow.income),
+          flow.serviceName,
+          flow.expense === null ? '' : formatMoney(flow.expense),
+          '',
+          '',
+          '',
+        ])
         return [
           ...details,
           [
             detailCount === 0 ? formatMonth(month.accountingMonth) : '',
-            'ИТОГО',
             formatMoney(month.incomeTotal),
             'ИТОГО',
             formatMoney(month.expenseTotal),
@@ -1152,15 +1157,19 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             to: 'Месяц по',
             actions: renderReportExports('consolidated', downloadConsolidatedReport),
           })}
+          <p className="report-workbook-comment" role="note">
+            Поступления и выплаты относятся к месяцу фактической оплаты.
+          </p>
           {renderReportLoadingState(primaryLoading, refreshing)}
           {renderReportError(consolidatedReportError, consolidatedReportLoading)}
           {renderReportTable(
             'Консолидированный отчет',
-            [{ label: 'Месяц', sortField: 'accountingMonth' }, 'Наименование поступления', 'Поступления', 'Наименование выплаты', 'Выплаты', 'Разница', 'Остаток по счёту — На начало месяца', 'Остаток по счёту — На конец месяца'],
+            [{ label: 'Месяц', sortField: 'accountingMonth' }, 'Поступления', 'Услуга', 'Выплаты', 'Разница', 'Остаток по счёту — На начало месяца', 'Остаток по счёту — На конец месяца'],
             reportRows,
             undefined,
             { tab: 'consolidated', disabled: consolidatedReportLoading },
             primaryLoading || consolidatedReportError ? undefined : 'Данных за период нет',
+            monthStartRows,
           )}
         </ReportWorkbookSheet>
       )
@@ -1250,6 +1259,11 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
                     '--report-garage-filter-panel-height': `${garageFilterPanelSize.height}px`,
                   } as CSSProperties}
                 >
+                    <div className="report-garage-filter-actions">
+                      <button className="link-button" type="button" onClick={closeGarageFilters}>
+                        Свернуть фильтры
+                      </button>
+                    </div>
                     <div className="report-garage-quick-lists" aria-label="Быстрые списки гаражей">
                       <label>
                         <span>Личный список</span>
@@ -1364,6 +1378,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
       const [report, primaryLoading, refreshing] = getReportView(payoutReport, payoutReportLoading, payoutReportError)
       const reportRows = report?.rows.map((row) => [
         formatMonth(row.accountingMonth),
+        row.rowType === 'payments' ? formatDateOnly(row.date) : '',
         row.expenseTypeName,
         row.supplierName,
         formatMoney(row.accrualAmount),
@@ -1393,6 +1408,10 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             ),
           })}
           {renderReportLoadingState(primaryLoading, refreshing)}
+          <p className="report-workbook-comment" role="note">
+            Период фильтрует начисления по месяцу учёта, а выплаты — по дате перечисления.
+            Поэтому здесь может появиться выплата за предыдущий месяц.
+          </p>
           {renderReportError(payoutReportError, payoutReportLoading)}
           <div className="report-workbook-summary-row">
             <span><strong>ИТОГО начислений</strong><b>{formatReportAmount(report?.accrualTotal)}</b></span>
@@ -1401,9 +1420,9 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           </div>
           {renderReportTable(
             'Отчет по выплатам',
-            [{ label: 'Месяц', sortField: 'accountingMonth' }, { label: 'Услуга', sortField: 'expenseTypeName' }, { label: 'Поставщик/сотрудник', sortField: 'supplierName' }, { label: 'Начисления', sortField: 'accrualAmount' }, { label: 'Выплаты', sortField: 'expenseAmount' }, { label: 'Разница', sortField: 'difference' }],
+            [{ label: 'Месяц учёта', sortField: 'accountingMonth' }, 'Дата выплаты', { label: 'Услуга', sortField: 'expenseTypeName' }, { label: 'Поставщик/сотрудник', sortField: 'supplierName' }, { label: 'Начисления', sortField: 'accrualAmount' }, { label: 'Выплаты', sortField: 'expenseAmount' }, { label: 'Разница', sortField: 'difference' }],
             reportRows,
-            report ? ['ИТОГО', '', '', formatMoney(report.accrualTotal), formatMoney(report.expenseTotal), formatMoney(report.difference)] : undefined,
+            report ? ['ИТОГО', '', '', '', formatMoney(report.accrualTotal), formatMoney(report.expenseTotal), formatMoney(report.difference)] : undefined,
             { tab: 'payouts', disabled: payoutReportLoading, totalCount: report?.rowCount },
             primaryLoading || payoutReportError ? undefined : 'Данных за период нет',
           )}
@@ -1459,6 +1478,9 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           })}
           <p className="report-workbook-comment" role="note">
             По умолчанию части одной квитанции или полной оплаты, в том числе сохранённой ранее, объединены. В режиме отдельных платежей каждая операция показана собственной строкой.
+            <br />
+            Остаток долга после платежа — это начальный долг гаража плюс начисления до конца месяца учёта платежа
+            минус все поступления по гаражу до этой операции включительно. Отрицательный остаток означает переплату.
           </p>
           {renderReportLoadingState(primaryLoading, refreshing)}
           {renderReportError(incomeReportError, incomeReportLoading)}
@@ -1535,6 +1557,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           type="button"
           aria-label={`Открыть детализацию сбора ${row.name}`}
           onClick={() => {
+            setFeeDetailOrigin((origin) => origin ?? { selectedIds: selectedFeeEntryIds, showGarages: feeDebtorsVisible, mode: feeDetailMode })
             setSelectedFeeEntryIds([row.incomeTypeId])
             setFeeDebtorsVisible(true)
             setFeeDetailMode('all')
@@ -1594,6 +1617,16 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
               primaryLoading || feeReportError ? undefined : 'Данных по сбору нет',
             )}
             <div className="report-workbook-side-summary" aria-label="Детализация сбора">
+              {feeDetailOrigin ? (
+                <button className="link-button" type="button" onClick={() => {
+                  setSelectedFeeEntryIds(feeDetailOrigin.selectedIds)
+                  setFeeDebtorsVisible(feeDetailOrigin.showGarages)
+                  setFeeDetailMode(feeDetailOrigin.mode)
+                  setFeeDetailOrigin(null)
+                }}>
+                  Назад к отчёту по сборам
+                </button>
+              ) : null}
               {feeReportError && report ? <p className="form-hint">Итоги не обновлены.</p> : null}
               {primaryLoading ? <LoadingSkeleton label="Загружаем итоги сбора" rows={3} /> : (
                 <dl>
@@ -1660,6 +1693,10 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
       <ReportWorkbookSheet title="Отчёт по изменению фондов">
         {renderPeriodFilter('funds', { from: 'С', to: 'По', extra: <ReportCheckboxMultiSelect label="Фонды" ariaLabel="Фонды отчета" allLabel="Все фонды" placeholder="Выберите фонды" resultsAriaLabel="Доступные фонды" selectedAriaLabel="Выбранные фонды" options={fundFilterOptions} loadOptions={loadFundFilterOptions} selectedValues={selectedFundIds} onChange={setSelectedFundIds} openOnFocus />, actions: renderReportExports('funds', (extension) => downloadDatedReport('funds', extension)) })}
         {renderReportLoadingState(primaryLoading, refreshing)}
+        <label className="contractors-check-row">
+          <input type="checkbox" aria-label="Только ручные операции из раздела «Фонды»" checked={manualFundChangesOnly} onChange={(event) => setManualFundChangesOnly(event.target.checked)} />
+          {' '}Только ручные операции из раздела «Фонды»
+        </label>
         {renderReportError(fundChangeReportError, fundChangeReportLoading)}
         {report ? (
           <div className="report-workbook-summary-row">

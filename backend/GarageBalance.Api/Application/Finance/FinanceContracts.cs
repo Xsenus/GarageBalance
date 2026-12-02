@@ -187,7 +187,8 @@ public sealed record CreateStaffPaymentRequest(
     DateOnly AccountingMonth,
     [Range(0.01, 999999999)] decimal Amount,
     [MaxLength(120)] string? DocumentNumber,
-    [MaxLength(1000)] string? Comment);
+    [MaxLength(1000)] string? Comment,
+    string? ExpensePaymentSource = null);
 
 public sealed record UpdateStaffPaymentRequest(
     Guid StaffMemberId,
@@ -196,7 +197,14 @@ public sealed record UpdateStaffPaymentRequest(
     [Range(0.01, 999999999)] decimal Amount,
     [MaxLength(120)] string? DocumentNumber,
     [MaxLength(1000)] string? Comment,
-    Guid ExpectedVersion);
+    Guid ExpectedVersion,
+    string? ExpensePaymentSource = null);
+
+public sealed record UpdateStaffSalaryAccrualRequest(
+    DateOnly AccountingMonth,
+    [Range(0, 999999999)] decimal Amount,
+    [Range(0, 999999999)] decimal ExpectedAmount,
+    [MaxLength(1000)] string? Reason);
 
 public sealed record CreateStaffSalaryAdjustmentRequest(
     Guid StaffMemberId,
@@ -485,7 +493,8 @@ public sealed record AccrualListRequest(
     Guid? GarageId = null,
     Guid? IncomeTypeId = null,
     Guid? IrregularPaymentId = null,
-    Guid? FeeCampaignId = null);
+    Guid? FeeCampaignId = null,
+    Guid? AccrualId = null);
 
 public sealed record SupplierAccrualListRequest(
     DateOnly? MonthFrom,

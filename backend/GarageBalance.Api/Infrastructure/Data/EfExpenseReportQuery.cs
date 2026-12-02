@@ -744,7 +744,8 @@ public sealed class EfExpenseReportQuery(
                     FROM staff_salary_rate_periods rate_period
                     WHERE rate_period."StaffMemberId" = member."Id"
                       AND rate_period."EffectiveFrom" <= month_value::date
-                    ORDER BY rate_period."EffectiveFrom" DESC
+                      AND (NOT rate_period."IsMonthOverride" OR rate_period."EffectiveFrom" = month_value::date)
+                    ORDER BY rate_period."EffectiveFrom" DESC, rate_period."IsMonthOverride" DESC
                     LIMIT 1
                 ) salary_rate ON TRUE
                 WHERE (
@@ -1073,7 +1074,8 @@ public sealed class EfExpenseReportQuery(
                     FROM staff_salary_rate_periods rate_period
                     WHERE rate_period."StaffMemberId" = member."Id"
                       AND rate_period."EffectiveFrom" <= month_value::date
-                    ORDER BY rate_period."EffectiveFrom" DESC
+                      AND (NOT rate_period."IsMonthOverride" OR rate_period."EffectiveFrom" = month_value::date)
+                    ORDER BY rate_period."EffectiveFrom" DESC, rate_period."IsMonthOverride" DESC
                     LIMIT 1
                 ) salary_rate ON TRUE
                 WHERE @include_staff = TRUE
@@ -1351,7 +1353,8 @@ public sealed class EfExpenseReportQuery(
                     FROM staff_salary_rate_periods rate_period
                     WHERE rate_period."StaffMemberId" = member."Id"
                       AND rate_period."EffectiveFrom" <= month_value::date
-                    ORDER BY rate_period."EffectiveFrom" DESC
+                      AND (NOT rate_period."IsMonthOverride" OR rate_period."EffectiveFrom" = month_value::date)
+                    ORDER BY rate_period."EffectiveFrom" DESC, rate_period."IsMonthOverride" DESC
                     LIMIT 1
                 ) salary_rate ON TRUE
                 WHERE @include_staff = TRUE

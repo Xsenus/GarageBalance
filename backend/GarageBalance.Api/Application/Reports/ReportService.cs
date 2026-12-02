@@ -93,6 +93,10 @@ public sealed class ReportService(
                     readings.Count);
             })
             .ToList();
+        var serviceLinks = await consolidatedMonthlyReportQuery.GetServiceFundLinksAsync(
+            monthlyData.IncomeBreakdownByMonth.Where(row => row.TypeId.HasValue).Select(row => row.TypeId!.Value).Distinct().ToArray(),
+            monthlyData.ExpenseBreakdownByMonth.Where(row => row.TypeId.HasValue).Select(row => row.TypeId!.Value).Distinct().ToArray(),
+            cancellationToken);
         var monthlyRows = monthlyData.MonthlyRows
             .Select(row =>
             {
@@ -111,7 +115,8 @@ public sealed class ReportService(
                     row.BankBalanceOpening,
                     row.BankBalanceClosing,
                     incomeRows ?? [],
-                    expenseRows ?? []);
+                    expenseRows ?? [],
+                    ConsolidatedServiceFlows.Build(incomeRows ?? [], expenseRows ?? [], serviceLinks));
             })
             .ToList();
 
@@ -373,25 +378,20 @@ public sealed class ReportService(
         }
         var rows = report.MonthlyRows.SelectMany(month =>
         {
-            var incomeRows = month.IncomeBreakdown ?? [];
-            var expenseRows = month.ExpenseBreakdown ?? [];
-            var detailCount = Math.Max(incomeRows.Count, expenseRows.Count);
-            var detailRows = Enumerable.Range(0, detailCount)
-                .Select(index => (IReadOnlyList<XlsxCell>)
+            var flows = ConsolidatedServiceFlows.ForMonth(month);
+            var detailRows = flows.Select((flow, index) => (IReadOnlyList<XlsxCell>)
                 [
                     XlsxCell.Text(index == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
-                    XlsxCell.Text(index < incomeRows.Count ? incomeRows[index].Name : string.Empty),
-                    index < incomeRows.Count ? XlsxCell.Number(incomeRows[index].Amount) : XlsxCell.Text(string.Empty),
-                    XlsxCell.Text(index < expenseRows.Count ? expenseRows[index].Name : string.Empty),
-                    index < expenseRows.Count ? XlsxCell.Number(expenseRows[index].Amount) : XlsxCell.Text(string.Empty),
+                    flow.Income.HasValue ? XlsxCell.Number(flow.Income.Value) : XlsxCell.Text(string.Empty),
+                    XlsxCell.Text(flow.ServiceName),
+                    flow.Expense.HasValue ? XlsxCell.Number(flow.Expense.Value) : XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty),
                     XlsxCell.Text(string.Empty)
                 ]);
             return detailRows.Append((IReadOnlyList<XlsxCell>)
             [
-                XlsxCell.Text(detailCount == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
-                XlsxCell.Text("ИТОГО"),
+                XlsxCell.Text(flows.Count == 0 ? month.AccountingMonth.ToString("MM.yyyy") : string.Empty),
                 XlsxCell.Number(month.IncomeTotal),
                 XlsxCell.Text("ИТОГО"),
                 XlsxCell.Number(month.ExpenseTotal),
@@ -404,7 +404,7 @@ public sealed class ReportService(
             [
                 new XlsxSheet(
                     "Консолидированный",
-                    ["Месяц", "Наименование", "Поступления", "Наименование", "Выплаты", "Разница", "Остаток по счёту — На начало месяца", "Остаток по счёту — На конец месяца"],
+                    ["Месяц", "Поступления", "Услуга", "Выплаты", "Разница", "Остаток по счёту — На начало месяца", "Остаток по счёту — На конец месяца"],
                     rows)
             ], cancellationToken);
 
@@ -583,7 +583,7 @@ public sealed class ReportService(
 
         var offset = Math.Max(request.Offset ?? 0, 0);
         int? limit = request.Limit is > 0 ? NormalizeReportLimit(request.Limit.Value) : null;
-        var data = await fundChangeReportQuery.GetFundChangesAsync(dateFrom, dateTo, request.Search, offset, limit, sort, cancellationToken, request.FundIds);
+        var data = await fundChangeReportQuery.GetFundChangesAsync(dateFrom, dateTo, request.Search, offset, limit, sort, cancellationToken, request.FundIds, request.ManualOnly);
         var rows = data.Rows
             .Select(row => new FundChangeReportRowDto(
                 row.Id,
@@ -614,6 +614,7 @@ public sealed class ReportService(
             {
                 ["reportType"] = "fund_changes",
                 ["fundIds"] = request.FundIds,
+                ["manualOnly"] = request.ManualOnly,
                 ["visibleRowCount"] = report.Rows.Count,
                 ["depositTotal"] = report.DepositTotal,
                 ["withdrawalTotal"] = report.WithdrawalTotal,
@@ -1054,13 +1055,11 @@ public sealed class ReportService(
             .Distinct()
             .ToHashSet() ?? [];
         var campaigns = (await feeReportQuery.GetActiveCampaignsAsync(cancellationToken)).ToList();
-        var hasFeeCampaigns = campaigns.Count > 0;
-
-        if (hasFeeCampaigns && selectedFeeEntryIds.Count > 0)
+        if (selectedFeeEntryIds.Count > 0)
         {
             campaigns = campaigns.Where(campaign => selectedFeeEntryIds.Contains(campaign.Id)).ToList();
         }
-        else if (hasFeeCampaigns && !string.IsNullOrWhiteSpace(variation))
+        else if (!string.IsNullOrWhiteSpace(variation))
         {
             var normalizedVariation = variation.ToUpperInvariant();
             campaigns = campaigns
@@ -1071,39 +1070,14 @@ public sealed class ReportService(
                 .ToList();
         }
 
-        var incomeTypes = hasFeeCampaigns
-            ? new List<IncomeType>()
-            : (await feeReportQuery.GetActiveIncomeTypesAsync(cancellationToken)).ToList();
-
-        if (!hasFeeCampaigns && selectedFeeEntryIds.Count > 0)
-        {
-            incomeTypes = incomeTypes.Where(incomeType => selectedFeeEntryIds.Contains(incomeType.Id)).ToList();
-        }
-        else if (!hasFeeCampaigns && !string.IsNullOrWhiteSpace(variation))
-        {
-            var normalizedVariation = variation.ToUpperInvariant();
-            incomeTypes = incomeTypes
-                .Where(incomeType => incomeType.Name.ToUpperInvariant().Contains(normalizedVariation, StringComparison.Ordinal))
-                .ToList();
-        }
-
-        var feeEntries = hasFeeCampaigns
-            ? campaigns
-                .Select(campaign => (
-                    Id: campaign.Id,
-                    campaign.Name,
-                    Goal: string.IsNullOrWhiteSpace(campaign.Goal) ? BuildFeeGoal(campaign.Name) : campaign.Goal.Trim(),
-                    TargetAmount: (decimal?)campaign.TargetAmount))
-                .OrderBy(entry => entry.Name)
-                .ToList()
-            : incomeTypes
-                .Select(incomeType => (
-                    Id: incomeType.Id,
-                    incomeType.Name,
-                    Goal: BuildFeeGoal(incomeType.Name),
-                    TargetAmount: (decimal?)null))
-                .OrderBy(entry => entry.Name)
-                .ToList();
+        var feeEntries = campaigns
+            .Select(campaign => (
+                Id: campaign.Id,
+                campaign.Name,
+                Goal: string.IsNullOrWhiteSpace(campaign.Goal) ? BuildFeeGoal(campaign.Name) : campaign.Goal.Trim(),
+                TargetAmount: campaign.TargetAmount))
+            .OrderBy(entry => entry.Name)
+            .ToList();
 
         if (feeEntries.Count == 0)
         {
@@ -1117,24 +1091,15 @@ public sealed class ReportService(
         int? limit = request.Limit is > 0 ? NormalizeReportLimit(request.Limit.Value) : null;
         var feeData = await feeReportQuery.GetFeeReportPageAsync(
             feeEntryIds,
-            hasFeeCampaigns,
+            useFeeCampaigns: true,
             sort,
             offset,
             limit,
             cancellationToken);
 
         var summaryRows = feeEntries
-            .Select(entry =>
-            {
-                feeData.AccrualTotals.TryGetValue(entry.Id, out var accrued);
-                feeData.CollectedTotals.TryGetValue(entry.Id, out var collected);
-                return new FeeReportSummaryRowDto(entry.Id, entry.Name, entry.Goal, entry.TargetAmount ?? accrued, collected);
-            })
-            .Where(row =>
-                hasFeeCampaigns ||
-                row.FeeAmount != 0 ||
-                row.Collected != 0 ||
-                !string.IsNullOrWhiteSpace(variation))
+            .Select(entry => new FeeReportSummaryRowDto(
+                entry.Id, entry.Name, entry.Goal, entry.TargetAmount, feeData.CollectedTotals.GetValueOrDefault(entry.Id)))
             .ToList();
 
         var feeGarageRows = feeData.GarageRows

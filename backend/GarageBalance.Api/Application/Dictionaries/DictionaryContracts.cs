@@ -126,7 +126,14 @@ public sealed record UpsertSupplierRequest(
     Guid? Version = null,
     Guid? ExpenseTypeId = null,
     Guid? ExpenseFundId = null,
-    [Range(0, 999999999)] decimal? StartingDebt = null);
+    [Range(0, 999999999)] decimal? StartingDebt = null,
+    [MaxLength(20)] IReadOnlyList<SupplierServiceAssignmentRequest>? AdditionalServices = null);
+
+public sealed record SupplierServiceAssignmentRequest(Guid SupplierServiceId, Guid ExpenseFundId);
+
+public sealed record SupplierServiceAssignmentDto(
+    Guid SupplierServiceId, string ServiceName, Guid ExpenseTypeId, Guid ExpenseFundId, string FundName,
+    decimal FundBalance, bool IsActive);
 
 public sealed record CreateOpeningBalanceAdjustmentRequest(
     DateOnly EffectiveDate,
@@ -193,7 +200,8 @@ public sealed record UpsertStaffMemberRequest(
     Guid DepartmentId,
     [Range(0, 999999999)] decimal Rate,
     DateOnly? EmploymentStartDate = null,
-    DateOnly? EmploymentEndDate = null);
+    DateOnly? EmploymentEndDate = null,
+    DateOnly? RateEffectiveFrom = null);
 
 public sealed record AccountingTypeDto(
     Guid Id,

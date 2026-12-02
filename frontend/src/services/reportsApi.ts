@@ -30,6 +30,7 @@ export type MonthlyReportRowDto = {
   bankBalanceClosing: number
   incomeBreakdown: NamedAmountTotalDto[]
   expenseBreakdown: NamedAmountTotalDto[]
+  serviceRows?: { serviceName: string; income: number | null; expense: number | null }[]
 }
 
 export type GarageReportRowDto = {
@@ -381,16 +382,16 @@ export type ReportClient = {
   ): Promise<ExpenseReportDto>
   getFundChangeReport(
     accessToken: string,
-    params?: DatedOperationReportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportQuery & { fundIds?: string[]; manualOnly?: boolean },
     signal?: AbortSignal,
   ): Promise<FundChangeReportDto>
   exportFundChangeReportXlsx(
     accessToken: string,
-    params?: DatedOperationReportExportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportExportQuery & { fundIds?: string[]; manualOnly?: boolean },
   ): Promise<Blob>
   exportFundChangeReportPdf(
     accessToken: string,
-    params?: DatedOperationReportExportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportExportQuery & { fundIds?: string[]; manualOnly?: boolean },
   ): Promise<Blob>
   getCashPaymentReport(
     accessToken: string,
@@ -489,7 +490,9 @@ async function requestJson<TResponse>(accessToken: string, path: string, init?: 
 }
 
 async function requestBlob(accessToken: string, path: string, init?: RequestInit): Promise<Blob> {
-  const response = await authenticatedApiFetch(accessToken, path, init)
+  const response = init?.body
+    ? await authenticatedJsonBodyApiFetch(accessToken, path, init)
+    : await authenticatedApiFetch(accessToken, path, init)
 
   if (!response.ok) {
     throw new Error(await readApiErrorMessage(response, 'Не удалось выгрузить отчет.'))
@@ -532,6 +535,9 @@ function buildConsolidatedReportQuery(params: Parameters<ReportClient['getConsol
   return buildReportQuery(params, ['monthFrom', 'monthTo', 'search', 'limit', 'offset'])
 }
 
+// Keep the request line below the limits of common reverse proxies.
+const garageReportQueryLengthLimit = 3500
+
 function buildGarageReportQuery(params: Parameters<ReportClient['getGarageReport']>[1] = {}) {
   return buildReportQuery(params, ['monthFrom', 'monthTo', 'search', 'groupAccruals', 'offset', 'limit', 'garageIds', 'ownerIds', 'incomeTypeIds'])
 }
@@ -540,8 +546,8 @@ function buildExpenseReportQuery(params: Parameters<ReportClient['getExpenseRepo
   return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'rowMode', 'limit', 'offset', 'supplierIds', 'staffMemberIds', 'expenseTypeIds'])
 }
 
-function buildDatedOperationReportQuery(params: DatedOperationReportQuery & { fundIds?: string[] } = {}) {
-  return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'offset', 'limit', 'fundIds'])
+function buildDatedOperationReportQuery(params: DatedOperationReportQuery & { fundIds?: string[]; manualOnly?: boolean } = {}) {
+  return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'offset', 'limit', 'fundIds', 'manualOnly'])
 }
 
 function buildFeeReportQuery(params: Parameters<ReportClient['getFeeReport']>[1] = {}) {
@@ -575,15 +581,21 @@ export const reportsApi: ReportClient = {
   },
   getGarageReport(accessToken, params = {}, signal) {
     const query = buildGarageReportQuery(params)
-    return requestJson(accessToken, `/api/reports/garages${query ? `?${query}` : ''}`, { signal })
+    return query.length > garageReportQueryLengthLimit
+      ? requestJson(accessToken, '/api/reports/garages/query', { method: 'POST', body: JSON.stringify(params), signal })
+      : requestJson(accessToken, `/api/reports/garages${query ? `?${query}` : ''}`, { signal })
   },
   exportGarageReportXlsx(accessToken, params = {}) {
     const query = buildGarageReportQuery(params)
-    return requestBlob(accessToken, `/api/reports/garages/export/xlsx${query ? `?${query}` : ''}`, { method: 'POST' })
+    return query.length > garageReportQueryLengthLimit
+      ? requestBlob(accessToken, '/api/reports/garages/query/export/xlsx', { method: 'POST', body: JSON.stringify(params) })
+      : requestBlob(accessToken, `/api/reports/garages/export/xlsx${query ? `?${query}` : ''}`, { method: 'POST' })
   },
   exportGarageReportPdf(accessToken, params = {}) {
     const query = buildGarageReportQuery(params)
-    return requestBlob(accessToken, `/api/reports/garages/export/pdf${query ? `?${query}` : ''}`, { method: 'POST' })
+    return query.length > garageReportQueryLengthLimit
+      ? requestBlob(accessToken, '/api/reports/garages/query/export/pdf', { method: 'POST', body: JSON.stringify(params) })
+      : requestBlob(accessToken, `/api/reports/garages/export/pdf${query ? `?${query}` : ''}`, { method: 'POST' })
   },
   exportConsolidatedReportXlsx(accessToken, params = {}) {
     const query = buildConsolidatedReportQuery(params)

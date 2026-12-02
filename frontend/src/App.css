@@ -5595,6 +5595,32 @@ input.meter-readings-control {
   width: min(920px, 100%);
 }
 
+.detail-dialog.garage-accrual-picker {
+  width: min(900px, 100%);
+}
+
+.garage-accrual-picker .dictionary-table {
+  min-width: 30rem;
+}
+
+.garage-accrual-picker .dictionary-table th:nth-child(2) {
+  width: 8rem;
+}
+
+.garage-accrual-picker .dictionary-table th:nth-child(3) {
+  width: 11rem;
+}
+
+.garage-accrual-picker .dictionary-table :is(th, td):nth-child(2) {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.garage-accrual-picker .dictionary-table td:nth-child(3) button {
+  white-space: nowrap;
+}
+
 .full-payment-dialog {
   width: min(660px, 100%);
 }
@@ -8646,6 +8672,15 @@ button.operation-row:focus-visible {
   resize: both;
 }
 
+.report-garage-filter-actions {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: #fff;
+}
+
 .report-garage-filter-panel .payments-prototype-search-results {
   position: static;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -9149,6 +9184,10 @@ button.operation-row:focus-visible {
   color: #101828;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.report-workbook-row--group-start > span {
+  border-top: 2px solid #475569;
 }
 
 .report-workbook-row--header > span {

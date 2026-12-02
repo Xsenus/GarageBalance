@@ -24,6 +24,19 @@ public sealed record GarageReportRequest(
     IReadOnlyCollection<Guid>? OwnerIds = null,
     IReadOnlyCollection<Guid>? IncomeTypeIds = null);
 
+public sealed record GarageReportFilterRequest(
+    DateOnly? MonthFrom,
+    DateOnly? MonthTo,
+    string? Search,
+    bool GroupAccruals,
+    int? Limit = null,
+    int? Offset = null,
+    string? SortBy = null,
+    string? SortDirection = null,
+    IReadOnlyCollection<Guid>? GarageIds = null,
+    IReadOnlyCollection<Guid>? OwnerIds = null,
+    IReadOnlyCollection<Guid>? IncomeTypeIds = null);
+
 public sealed record IncomeReportRequest(
     DateOnly? DateFrom,
     DateOnly? DateTo,
@@ -62,7 +75,8 @@ public sealed record FundChangeReportRequest(
     Guid? ActorUserId = null,
     string? SortBy = null,
     string? SortDirection = null,
-    IReadOnlyCollection<Guid>? FundIds = null);
+    IReadOnlyCollection<Guid>? FundIds = null,
+    bool ManualOnly = false);
 
 public sealed record CashPaymentReportRequest(
     DateOnly? DateFrom,
@@ -115,6 +129,8 @@ public sealed record NamedAmountTotalDto(
     string Name,
     decimal Amount);
 
+public sealed record ConsolidatedServiceFlowDto(string ServiceName, decimal? Income, decimal? Expense);
+
 public sealed record MonthlyReportRowDto(
     DateOnly AccountingMonth,
     decimal IncomeTotal,
@@ -128,7 +144,8 @@ public sealed record MonthlyReportRowDto(
     decimal BankBalanceOpening = 0m,
     decimal BankBalanceClosing = 0m,
     IReadOnlyList<NamedAmountTotalDto>? IncomeBreakdown = null,
-    IReadOnlyList<NamedAmountTotalDto>? ExpenseBreakdown = null);
+    IReadOnlyList<NamedAmountTotalDto>? ExpenseBreakdown = null,
+    IReadOnlyList<ConsolidatedServiceFlowDto>? ServiceRows = null);
 
 public sealed record GarageReportRowDto(
     Guid GarageId,

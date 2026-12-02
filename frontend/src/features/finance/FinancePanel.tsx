@@ -373,6 +373,8 @@ type PenaltyAccrualPrototypeSubmitRequest = {
 type ExpensePrototypeDialogPreset = {
   expensePaymentSource: ExpensePaymentSource
   expenseTypeName?: string
+  supplierId?: string
+  accountingMonth?: string
   amount?: number
   rowIndex?: number
   record?: PayoutEditRecord
@@ -380,6 +382,8 @@ type ExpensePrototypeDialogPreset = {
 
 type StaffPaymentPrototypeDialogPreset = {
   staffMemberName?: string
+  staffMemberId?: string
+  accountingMonth?: string
   amount?: number
   rowIndex?: number
   record?: PayoutEditRecord
@@ -415,6 +419,7 @@ type ExpensePrototypeSubmitRequest = {
 }
 
 type StaffPaymentPrototypeSubmitRequest = {
+  expensePaymentSource: ExpensePaymentSource
   staffMemberId: string
   operationDate: string
   accountingMonth: string
@@ -538,6 +543,15 @@ export function FinancePanel({
   const selectedExpenseSupplier = suppliers.find((supplier) => supplier.id === expenseForm.supplierId)
   const [accrualForm, setAccrualForm] = useState({ garageId: '', incomeTypeId: '', accountingMonth: month, amount: 0, source: 'manual' as 'manual' | 'regular', comment: '' })
   const [supplierAccrualForm, setSupplierAccrualForm] = useState({ supplierId: '', expenseTypeId: '', accountingMonth: month, amount: 0, source: 'manual' as 'manual' | 'regular', documentNumber: '', comment: '' })
+  const supplierForAccrual = suppliers.find((supplier) => supplier.id === supplierAccrualForm.supplierId)
+  const { serviceOptions: accrualServiceOptions, serviceLoadError: accrualServiceLoadError } = useSupplierExpenseServices(
+    supplierForAccrual, expenseTypes, dictionaryClient.getSupplierServices, auth.accessToken,
+  )
+  const accrualService = accrualServiceOptions.find((service) => service.value === supplierAccrualForm.expenseTypeId)
+  const { serviceOptions: expenseServiceOptions, serviceLoadError: expenseServiceLoadError } = useSupplierExpenseServices(
+    selectedExpenseSupplier, expenseTypes, dictionaryClient.getSupplierServices, auth.accessToken,
+  )
+  const expenseService = expenseServiceOptions.find((service) => service.value === expenseForm.expenseTypeId)
   const [salaryForm, setSalaryForm] = useState({ supplierGroupId: '', accountingMonth: month, amount: 0, documentNumber: '', comment: '' })
   const [salaryStatus, setSalaryStatus] = useState<string | null>(null)
   const [meterForm, setMeterForm] = useState({ garageId: '', meterKind: 'water', accountingMonth: month, readingDate: today, currentValue: 0, comment: '' })
@@ -1406,6 +1420,25 @@ export function FinancePanel({
     }
   }
 
+  const supplierAccrualServiceSelect = (
+    <SelectControl aria-label="Услуга начисления поставщику" required value={supplierAccrualForm.expenseTypeId}
+      options={accrualServiceOptions.length ? accrualServiceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
+      onChange={(expenseTypeId) => {
+        setSupplierAccrualForm((current) => ({ ...current, expenseTypeId }))
+        setSupplierAccrualValidationErrors([])
+      }}
+      disabled={accrualServiceOptions.length <= 1} />
+  )
+  const supplierExpenseServiceSelect = (
+    <SelectControl aria-label="Услуга выплаты" required value={expenseForm.expenseTypeId}
+      options={expenseServiceOptions.length ? expenseServiceOptions : [{ value: '', label: 'Услуга не настроена' }]}
+      onChange={(expenseTypeId) => {
+        const expenseFundId = expenseServiceOptions.find((item) => item.value === expenseTypeId)?.fundId ?? ''
+        setExpenseForm((current) => ({ ...current, expenseTypeId, expenseFundId, confirmNegativeFundBalance: false }))
+      }}
+      disabled={expenseServiceOptions.length <= 1} />
+  )
+
   function selectSupplierForAccrual(supplierId: string) {
     const supplier = suppliers.find((item) => item.id === supplierId)
     setSupplierAccrualForm((value) => ({
@@ -2176,7 +2209,7 @@ export function FinancePanel({
 
   function renderExpenseFundConfirmation() {
     return <NegativeFundBalanceConfirmation
-      visible={expenseForm.expensePaymentSource === 'bank' && expenseForm.amount > (selectedExpenseSupplier?.expenseFundBalance ?? 0)}
+      visible={expenseForm.expensePaymentSource === 'bank' && expenseForm.amount > (expenseService?.fundBalance ?? 0)}
       checked={expenseForm.confirmNegativeFundBalance}
       disabled={saving === 'expense' || !canWritePayments}
       onChange={(checked) => { setExpenseForm({ ...expenseForm, confirmNegativeFundBalance: checked }); setError(null) }} />
@@ -2271,17 +2304,8 @@ export function FinancePanel({
                 })
               }} />
           ))}
-          {financeField('expenseType', (
-            <SelectControl
-              aria-label="Услуга выплаты"
-              required
-              value={expenseForm.expenseTypeId}
-              options={expenseForm.expenseTypeId
-                ? [{ value: expenseForm.expenseTypeId, label: expenseTypes.find((item) => item.id === expenseForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-                : [{ value: '', label: 'Услуга не настроена' }]}
-              onChange={() => undefined}
-              disabled />
-          ))}
+          {financeField('expenseType', supplierExpenseServiceSelect)}
+          {expenseServiceLoadError ? <FormError>{expenseServiceLoadError}</FormError> : null}
           {financeField('expensePaymentType', (
             <SelectControl
               aria-label="Тип выплаты"
@@ -2290,7 +2314,7 @@ export function FinancePanel({
               options={expensePaymentTypeOptions}
               onChange={(expensePaymentType) => setExpenseForm({ ...expenseForm, expensePaymentType: expensePaymentType as ExpensePaymentType })} />
           ))}
-          <p className="form-hint">Фонд расходования: <strong>{selectedExpenseSupplier?.expenseFundName ?? 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
+          <p className="form-hint">Фонд расходования: <strong>{expenseService?.fundName || 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
           <div className="inline-fields">
             {financeField('expenseDate', <LocalizedDatePicker ariaLabel="Дата выплаты" mode="date" value={expenseForm.operationDate} onChange={(operationDate) => setExpenseForm({ ...expenseForm, operationDate })} required />)}
             {financeField('expenseMonth', <LocalizedDatePicker ariaLabel="Месяц выплаты" mode="month" value={expenseForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setExpenseForm({ ...expenseForm, accountingMonth: `${accountingMonth}-01` })} required />)}
@@ -2347,11 +2371,9 @@ export function FinancePanel({
               ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
             ]} onChange={selectSupplierForAccrual} />
           ))}
-          {financeField('supplierAccrualType', (
-            <SelectControl aria-label="Услуга начисления поставщику" required value={supplierAccrualForm.expenseTypeId} options={supplierAccrualForm.expenseTypeId
-              ? [{ value: supplierAccrualForm.expenseTypeId, label: expenseTypes.find((item) => item.id === supplierAccrualForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-              : [{ value: '', label: 'Для поставщика услуга не настроена' }]} onChange={() => undefined} disabled />
-          ))}
+          {financeField('supplierAccrualType', supplierAccrualServiceSelect)}
+          {accrualService?.fundName ? <p className="form-hint">Фонд расходования: {accrualService.fundName}</p> : null}
+          {accrualServiceLoadError ? <FormError>{accrualServiceLoadError}</FormError> : null}
           <div className="inline-fields">
           {financeField('supplierAccrualMonth', <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={supplierAccrualForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setSupplierAccrualForm({ ...supplierAccrualForm, accountingMonth: `${accountingMonth}-01` })} required />)}
             {financeField('supplierAccrualAmount', <MoneyInput aria-label="Сумма начисления поставщику" min="0.01" value={supplierAccrualForm.amount} onValueChange={(amount) => setSupplierAccrualForm({ ...supplierAccrualForm, amount })} required />)}
@@ -2669,20 +2691,14 @@ export function FinancePanel({
                   confirmNegativeFundBalance: false,
               })
             }} />
-          <SelectControl
-            aria-label="Услуга выплаты"
-            value={expenseForm.expenseTypeId}
-            options={expenseForm.expenseTypeId
-              ? [{ value: expenseForm.expenseTypeId, label: expenseTypes.find((item) => item.id === expenseForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-              : [{ value: '', label: 'Услуга не настроена' }]}
-            onChange={() => undefined}
-            disabled />
+          {supplierExpenseServiceSelect}
+          {expenseServiceLoadError ? <FormError>{expenseServiceLoadError}</FormError> : null}
           <SelectControl
             aria-label="Тип выплаты"
             value={expenseForm.expensePaymentType}
             options={expensePaymentTypeOptions}
             onChange={(expensePaymentType) => setExpenseForm({ ...expenseForm, expensePaymentType: expensePaymentType as ExpensePaymentType })} />
-          <p className="form-hint">Фонд расходования: <strong>{selectedExpenseSupplier?.expenseFundName ?? 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
+          <p className="form-hint">Фонд расходования: <strong>{expenseService?.fundName || 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
           <div className="inline-fields">
             <LocalizedDatePicker ariaLabel="Дата выплаты" mode="date" value={expenseForm.operationDate} onChange={(operationDate) => setExpenseForm({ ...expenseForm, operationDate })} required />
             <LocalizedDatePicker ariaLabel="Месяц выплаты" mode="month" value={expenseForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setExpenseForm({ ...expenseForm, accountingMonth: `${accountingMonth}-01` })} required />
@@ -2726,9 +2742,9 @@ export function FinancePanel({
             { value: '', label: 'Выберите поставщика' },
             ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
           ]} onChange={selectSupplierForAccrual} />
-          <SelectControl aria-label="Услуга начисления поставщику" value={supplierAccrualForm.expenseTypeId} options={supplierAccrualForm.expenseTypeId
-            ? [{ value: supplierAccrualForm.expenseTypeId, label: getSupplierAccrualExpenseType(suppliers.find((supplier) => supplier.id === supplierAccrualForm.supplierId), expenseTypes)?.name ?? 'Настроенная услуга' }]
-            : [{ value: '', label: 'Для поставщика услуга не настроена' }]} onChange={() => undefined} disabled />
+          {supplierAccrualServiceSelect}
+          {accrualService?.fundName ? <p className="form-hint">Фонд расходования: {accrualService.fundName}</p> : null}
+          {accrualServiceLoadError ? <FormError>{accrualServiceLoadError}</FormError> : null}
           <div className="inline-fields">
           <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={supplierAccrualForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setSupplierAccrualForm({ ...supplierAccrualForm, accountingMonth: `${accountingMonth}-01` })} required />
             <MoneyInput aria-label="Сумма начисления поставщику" min="0.01" value={supplierAccrualForm.amount} onValueChange={(amount) => setSupplierAccrualForm({ ...supplierAccrualForm, amount })} required />
@@ -3705,6 +3721,10 @@ function PaymentsPrototypePanel({
   const expenseTriggerRef = useRef<HTMLElement | null>(null)
   const [staffPaymentDialogPreset, setStaffPaymentDialogPreset] = useState<StaffPaymentPrototypeDialogPreset | null>(null)
   const staffPaymentTriggerRef = useRef<HTMLElement | null>(null)
+  const expenseQuickPaymentRequestRef = useRef<AbortController | null>(null)
+  const [openingExpenseQuickPayment, setOpeningExpenseQuickPayment] = useState(false)
+  const [salaryAccrualEdit, setSalaryAccrualEdit] = useState<{ staffMemberId: string; name: string; month: string; amount: number } | null>(null)
+  const salaryAccrualTriggerRef = useRef<HTMLElement | null>(null)
   const [staffSalaryAdjustmentDialogPreset, setStaffSalaryAdjustmentDialogPreset] = useState<StaffSalaryAdjustmentPrototypeDialogPreset | null>(null)
   const staffSalaryAdjustmentTriggerRef = useRef<HTMLElement | null>(null)
   const [staffSalaryAdjustmentCancel, setStaffSalaryAdjustmentCancel] = useState<StaffSalaryAdjustmentCancelState | null>(null)
@@ -3900,6 +3920,10 @@ function PaymentsPrototypePanel({
       controller.abort()
     }
   }, [auth.accessToken, financeClient, overdueDebtRefresh, selectedGarageId, selectedGarageOverdueDebt])
+
+  useEffect(() => () => {
+    expenseQuickPaymentRequestRef.current?.abort()
+  }, [activeTab, auth.accessToken, expenseWorksheetMonthFrom, expenseWorksheetMonthTo])
 
   useEffect(() => {
     if (activeTab !== 'expense') {
@@ -4099,6 +4123,52 @@ function PaymentsPrototypePanel({
   function closeStaffPaymentDialog() {
     setStaffPaymentDialogPreset(null)
     restoreFocusAfterClose(staffPaymentTriggerRef)
+  }
+
+  async function openExpenseQuickPayment(event: MouseEvent<HTMLButtonElement>, row: PaymentPrototypeRow, rowIndex: number) {
+    const trigger = event.currentTarget
+    const isStaff = row.rowKind === 'staff'
+    let amount = row.closingDebt
+    let accountingMonth: string | undefined
+    expenseQuickPaymentRequestRef.current?.abort()
+    const controller = new AbortController()
+    expenseQuickPaymentRequestRef.current = controller
+    setOpeningExpenseQuickPayment(true)
+    setPaymentError(null)
+
+    try {
+      if (expenseWorksheetMonthFrom !== expenseWorksheetMonthTo) {
+        const currentMonth = getCurrentMonthInputValue()
+        accountingMonth = (expenseWorksheetMonthTo < currentMonth ? currentMonth : expenseWorksheetMonthTo) + '-01'
+        const worksheet = await financeClient.getExpenseWorksheet(auth.accessToken, { accountingMonth }, controller.signal)
+        if (controller.signal.aborted) return
+        const currentRow = createExpenseRowsFromWorksheet(worksheet).find((candidate) => isStaff
+          ? candidate.rowKind === 'staff' && candidate.staffMemberId === row.staffMemberId
+          : candidate.rowKind === 'supplier' && candidate.supplierId === row.supplierId && candidate.expenseTypeId === row.expenseTypeId)
+        amount = currentRow?.closingDebt ?? 0
+      }
+
+      if (amount <= 0) {
+        setPaymentError('По выбранной строке нет непогашенного остатка для выплаты.')
+        return
+      }
+
+      if (!(await onEnsureReferences()) || controller.signal.aborted) return
+      if (isStaff) {
+        staffPaymentTriggerRef.current = trigger
+        setStaffPaymentDialogPreset({ staffMemberId: row.staffMemberId ?? undefined, staffMemberName: row.counterparty ?? undefined, accountingMonth, amount, rowIndex })
+      } else {
+        expenseTriggerRef.current = trigger
+        setExpenseDialogPreset({ expensePaymentSource: 'bank', supplierId: row.supplierId ?? undefined, expenseTypeName: row.item, accountingMonth, amount, rowIndex })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setPaymentError(error instanceof Error ? error.message : 'Не удалось проверить остаток для выплаты.')
+    } finally {
+      if (expenseQuickPaymentRequestRef.current === controller) {
+        expenseQuickPaymentRequestRef.current = null
+        setOpeningExpenseQuickPayment(false)
+      }
+    }
   }
 
   async function loadGarageIncomeWorksheet(
@@ -4332,6 +4402,7 @@ function PaymentsPrototypePanel({
 
   function canOpenPayoutContextMenu(row: PaymentPrototypeRow, item?: ExpenseWorksheetSupplierBreakdownEntryDto) {
     if (!canWritePayments || (!payoutEditEnabled && !payoutDeleteEnabled)) return false
+    if (item?.entryKind === 'salary') return payoutEditEnabled && Boolean(row.staffMemberId)
     if (item?.entryKind === 'accrual') return payoutEditEnabled && !item.isCanceled && Boolean(row.supplierId && row.expenseTypeId)
     if (item) return !item.isCanceled && Boolean(item.version) && (item.entryKind === 'payment' || item.entryKind === 'bonus' || item.entryKind === 'penalty')
     return row.rowKind === 'episodic' && Boolean(row.operationId && row.operationVersion)
@@ -4388,6 +4459,11 @@ function PaymentsPrototypePanel({
 
   async function editPayoutTarget(row: PaymentPrototypeRow, item: ExpenseWorksheetSupplierBreakdownEntryDto | undefined, trigger: HTMLTableRowElement) {
     if (!payoutEditEnabled || !canOpenPayoutContextMenu(row, item)) return
+    if (item?.entryKind === 'salary' && row.staffMemberId) {
+      salaryAccrualTriggerRef.current = trigger
+      setSalaryAccrualEdit({ staffMemberId: row.staffMemberId, name: row.counterparty ?? '', month: item.accountingMonth, amount: item.amount })
+      return
+    }
     if (item?.entryKind === 'bonus' || item?.entryKind === 'penalty') {
       await openStaffSalaryAdjustmentEdit(row, item, trigger)
       return
@@ -5301,13 +5377,8 @@ function PaymentsPrototypePanel({
     const supplier = request.supplierId
       ? suppliers.find((item) => item.id === request.supplierId && !item.isArchived) ?? null
       : null
-    if (request.expensePaymentSource === 'bank') {
-      if (!supplier) {
-        return 'Для выплаты с банковского счёта выберите поставщика.'
-      }
-      if (supplier.expenseTypeId !== expenseType.id) {
-        return `Поставщику «${supplier.name}» можно провести выплату только по настроенной услуге.`
-      }
+    if (request.expensePaymentSource === 'bank' && !supplier) {
+      return 'Для выплаты с банковского счёта выберите поставщика.'
     }
     const payload = {
       supplierId: supplier?.id,
@@ -5343,6 +5414,7 @@ function PaymentsPrototypePanel({
 
     const payload = {
       staffMemberId: staffMember.id,
+      expensePaymentSource: request.expensePaymentSource,
       operationDate: request.operationDate,
       accountingMonth: request.accountingMonth,
       amount: request.amount,
@@ -5399,19 +5471,16 @@ function PaymentsPrototypePanel({
     }
 
     const editedItem = supplierAccrualDialogPreset?.item
-    const expenseType = editedItem
-      ? expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
-      : getSupplierAccrualExpenseType(supplier, expenseTypes)
-    if (!expenseType) {
+    const editedRow = supplierAccrualDialogPreset?.row
+    const keepsOriginalService = editedItem && editedRow?.supplierId === request.supplierId && editedRow.expenseTypeId === request.expenseTypeId
+    const expenseType = expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
+    if (!keepsOriginalService && !expenseType) {
       return 'Для выбранного поставщика не настроена услуга начисления.'
-    }
-    if (!editedItem && expenseType.id !== request.expenseTypeId) {
-      return 'Услуга начисления не соответствует выбранному поставщику.'
     }
 
     const payload: CreateSupplierAccrualRequest = {
       supplierId: supplier.id,
-      expenseTypeId: expenseType.id,
+      expenseTypeId: request.expenseTypeId,
       accountingMonth: request.accountingMonth,
       amount: request.amount,
       source: request.source,
@@ -5434,14 +5503,14 @@ function PaymentsPrototypePanel({
     }
 
     const supplierRowName = supplier.name
-    const expenseTypeRowName = expenseType.name
+    const expenseTypeRowName = expenseType?.name ?? accrual.expenseTypeName
     const newSupplierRow: PaymentPrototypeRow = {
       rowKind: 'supplier',
       supplierId: accrual.supplierId,
       expenseTypeId: accrual.expenseTypeId,
       item: expenseTypeRowName,
       counterparty: supplierRowName,
-      expenseFundName: supplier.expenseFundName,
+      expenseFundName: accrual.expenseFundName ?? (supplier.expenseTypeId === accrual.expenseTypeId ? supplier.expenseFundName : null),
       openingDebt: 0,
       openingAdvance: 0,
       closingDebt: accrual.amount,
@@ -5719,9 +5788,10 @@ function PaymentsPrototypePanel({
     width: `${incomeWorksheetColumnDefinitions.reduce((total, column) => total + incomeWorksheetColumnWidths[column.key], 0)}px`,
   }), [incomeWorksheetColumnWidths])
   const incomeWorksheetColumnResize = useColumnResize(incomeWorksheetColumnDefinitions, incomeWorksheetColumnWidths, setIncomeWorksheetColumnWidths)
-  const visibleExpenseWorksheetColumns = isEditableExpenseWorksheetPeriod
-    ? expenseWorksheetColumnDefinitions
-    : expenseWorksheetColumnDefinitions.slice(0, 6)
+  const showExpenseActions = isEditableExpenseWorksheetPeriod ||
+    (canWritePayments && expenseWorksheetMonthFrom < expenseWorksheetMonthTo)
+  const visibleExpenseWorksheetColumns = expenseWorksheetColumnDefinitions.filter((column) =>
+    column.key === 'fund' ? isEditableExpenseWorksheetPeriod : column.key !== 'action' || showExpenseActions)
   const expenseWorksheetTableStyle = useMemo<CSSProperties>(() => ({
     width: `${visibleExpenseWorksheetColumns.reduce((total, column) => total + expenseWorksheetColumnWidths[column.key], 0)}px`,
   }), [expenseWorksheetColumnWidths, visibleExpenseWorksheetColumns])
@@ -6254,7 +6324,6 @@ function PaymentsPrototypePanel({
                   {expenseRows.map((row, index) => {
                     const supplier = row.counterparty ?? ''
                     const isStaffPaymentRow = row.rowKind === 'staff'
-                    const suggestedAmount = row.closingDebt > 0 ? row.closingDebt : undefined
                     const openingBalance = toSignedExpenseWorksheetBalance(row.openingDebt, row.openingAdvance)
                     const closingBalance = toSignedExpenseWorksheetBalance(row.closingDebt, row.closingAdvance)
                     const breakdownKey = getExpenseSupplierBreakdownKey(row)
@@ -6310,30 +6379,23 @@ function PaymentsPrototypePanel({
                         <td>{formatPaymentMoney(row.paid)}</td>
                         <td>{formatPaymentMoney(closingBalance)}</td>
                         {isEditableExpenseWorksheetPeriod ? (
-                          <>
-                            <td className={typeof row.difference === 'number' && row.difference < 0 ? 'money-expense' : typeof row.difference === 'number' && row.difference > 0 ? 'money-income' : undefined}>
-                              {formatPaymentMoney(row.difference)}
-                            </td>
-                            <td>
-                              {row.action ? (
-                                <button className="link-button" type="button" onClick={(event) => {
-                                  if (isStaffPaymentRow) {
-                                    openStaffPaymentDialog(event, { staffMemberName: supplier, amount: suggestedAmount, rowIndex: index })
-                                    return
-                                  }
-
-                                  openExpenseDialog(event, { expensePaymentSource: 'bank', expenseTypeName: row.item, amount: suggestedAmount, rowIndex: index })
-                                }} aria-label={isStaffPaymentRow ? `Оплатить сотрудника ${supplier}` : `Оплатить ${row.item}`}>
-                                  Оплатить
-                                </button>
-                              ) : null}
-                            </td>
-                          </>
+                          <td className={typeof row.difference === 'number' && row.difference < 0 ? 'money-expense' : typeof row.difference === 'number' && row.difference > 0 ? 'money-income' : undefined}>
+                            {formatPaymentMoney(row.difference)}
+                          </td>
+                        ) : null}
+                        {showExpenseActions ? (
+                          <td>
+                            {row.action && canWritePayments ? (
+                              <button className="link-button" type="button" disabled={openingExpenseQuickPayment} onClick={(event) => void openExpenseQuickPayment(event, row, index)} aria-label={isStaffPaymentRow ? 'Оплатить сотрудника ' + supplier : 'Оплатить ' + row.item}>
+                                Оплатить
+                              </button>
+                            ) : null}
+                          </td>
                         ) : null}
                       </tr>
                       {breakdownExpanded && breakdownId ? (
                         <tr className="payments-prototype-breakdown-row">
-                          <td colSpan={isEditableExpenseWorksheetPeriod ? 8 : 6}>
+                          <td colSpan={visibleExpenseWorksheetColumns.length}>
                             <section id={breakdownId} className="payments-prototype-breakdown" aria-label={`Состав суммы: ${supplier}, ${row.item}`}>
                               {breakdownState?.value ? (
                                 <div className="payments-prototype-breakdown-summary">
@@ -6421,7 +6483,7 @@ function PaymentsPrototypePanel({
                   })}
                   {expenseRows.length === 0 ? (
                     <tr>
-                      <td colSpan={isEditableExpenseWorksheetPeriod ? 8 : 6}>{expenseWorksheetLoading ? <TableLoadingState label="Загружаем форму выплат" /> : 'Начислений и выплат за выбранный период пока нет.'}</td>
+                      <td colSpan={visibleExpenseWorksheetColumns.length}>{expenseWorksheetLoading ? <TableLoadingState label="Загружаем форму выплат" /> : 'Начислений и выплат за выбранный период пока нет.'}</td>
                     </tr>
                   ) : null}
                   <tr className="payments-prototype-total-row">
@@ -6436,9 +6498,9 @@ function PaymentsPrototypePanel({
                         <td className={expenseDifferenceTotal < 0 ? 'money-expense' : expenseDifferenceTotal > 0 ? 'money-income' : undefined}>
                           {formatPaymentMoney(expenseDifferenceTotal)}
                         </td>
-                        <td />
                       </>
                     ) : null}
+                    {showExpenseActions ? <td /> : null}
                   </tr>
                 </tbody>
               </table>
@@ -6447,12 +6509,12 @@ function PaymentsPrototypePanel({
 
           <div className="payments-prototype-footer" aria-label="Итоги кассы и банка">
             <div>
-              <span>Сумма в банке</span>
-              <strong>{formatPaymentMoney(expenseBankAmount)}</strong>
-            </div>
-            <div>
               <span>Касса</span>
               <strong>{formatPaymentMoney(expenseCashAmount)}</strong>
+            </div>
+            <div>
+              <span>Сумма в банке</span>
+              <strong>{formatPaymentMoney(expenseBankAmount)}</strong>
             </div>
             <div>
               <span>Касса + банк</span>
@@ -6472,7 +6534,7 @@ function PaymentsPrototypePanel({
           className="context-menu"
           style={{ left: payoutContextMenu.x, top: payoutContextMenu.y }}
           role="menu"
-          aria-label={`${payoutContextMenu.item?.entryKind === 'accrual' ? 'Действия начисления' : 'Действия выплаты'} ${payoutContextMenu.row.counterparty ?? payoutContextMenu.row.item}`}
+          aria-label={`${(payoutContextMenu.item?.entryKind === 'accrual' || payoutContextMenu.item?.entryKind === 'salary') ? 'Действия начисления' : 'Действия выплаты'} ${payoutContextMenu.row.counterparty ?? payoutContextMenu.row.item}`}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={handleMenuArrowNavigation}
           onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPayoutContextMenu(null) }}
@@ -6484,7 +6546,7 @@ function PaymentsPrototypePanel({
                 <span>Редактировать</span>
               </button>
             ) : null}
-            {payoutDeleteEnabled && payoutContextMenu.item?.entryKind !== 'accrual' ? (
+            {payoutDeleteEnabled && payoutContextMenu.item?.entryKind !== 'accrual' && payoutContextMenu.item?.entryKind !== 'salary' ? (
               <button ref={!payoutEditEnabled ? payoutContextMenuFirstItemRef : undefined} className="context-menu-danger" type="button" role="menuitem" disabled={payoutActionSaving || staffSalaryAdjustmentActionSaving} onClick={deletePayoutContextTarget}>
                 <Trash2 size={15} aria-hidden="true" />
                 <span>Удалить</span>
@@ -6629,13 +6691,15 @@ function PaymentsPrototypePanel({
           accessToken={auth.accessToken}
           preset={expenseDialogPreset}
           suppliers={suppliers.filter((supplier) => !supplier.isArchived)}
+          loadSupplierServices={dictionaryClient.getSupplierServices}
           onClose={closeExpenseDialog}
           onSubmit={commitExpensePayment}
         />
       ) : null}
       {staffPaymentDialogPreset ? (
         <StaffPaymentPrototypeDialog
-          availableCashAmount={expenseCashAmount + (staffPaymentDialogPreset.record?.amount ?? 0)}
+          availableCashAmount={expenseCashAmount}
+          availableBankAmount={expenseBankAmount}
           preset={staffPaymentDialogPreset}
           staffMembers={staffMembers.filter((staffMember) => !staffMember.isArchived)}
           onClose={closeStaffPaymentDialog}
@@ -6644,6 +6708,8 @@ function PaymentsPrototypePanel({
       ) : null}
       {supplierAccrualDialogPreset ? (
         <NewAccrualPrototypeDialog
+          accessToken={auth.accessToken}
+          loadSupplierServices={dictionaryClient.getSupplierServices}
           expenseTypes={expenseTypes.filter((expenseType) => !expenseType.isArchived)}
           preset={supplierAccrualDialogPreset}
           suppliers={suppliers.filter((supplier) => !supplier.isArchived)}
@@ -6670,6 +6736,26 @@ function PaymentsPrototypePanel({
           onChange={(patch) => setHistoryCancel((value) => value ? { ...value, ...patch, error: null } : value)}
           onClose={closeHistoryCancelDialog}
           onConfirm={confirmHistoryCancel}
+        />
+      ) : null}
+      {salaryAccrualEdit ? (
+        <StaffSalaryAccrualEditDialog
+          name={salaryAccrualEdit.name}
+          month={salaryAccrualEdit.month}
+          amount={salaryAccrualEdit.amount}
+          onClose={() => {
+            setSalaryAccrualEdit(null)
+            restoreFocusAfterClose(salaryAccrualTriggerRef)
+          }}
+          onSave={async (amount, reason) => {
+            await financeClient.updateStaffSalaryAccrual(auth.accessToken, salaryAccrualEdit.staffMemberId, {
+              accountingMonth: salaryAccrualEdit.month,
+              amount,
+              expectedAmount: salaryAccrualEdit.amount,
+              reason,
+            })
+            refreshExpenseWorksheetAfterSave(salaryAccrualEdit.month)
+          }}
         />
       ) : null}
       {staffSalaryAdjustmentDialogPreset ? (
@@ -7056,6 +7142,68 @@ function BankDepositPrototypeDialog({
   )
 }
 
+type SupplierExpenseServiceOption = {
+  value: string
+  label: string
+  fundId: string
+  fundName: string
+  fundBalance: number | null
+}
+
+function useSupplierExpenseServices(
+  supplier: SupplierDto | undefined,
+  expenseTypes: AccountingTypeDto[],
+  loadSupplierServices: DictionaryClient['getSupplierServices'],
+  accessToken: string,
+) {
+  const supplierId = supplier?.id
+  const [result, setResult] = useState<{
+    supplierId: string
+    options: SupplierExpenseServiceOption[]
+    error: string | null
+  } | null>(null)
+
+  useEffect(() => {
+    if (!supplierId || !loadSupplierServices) return
+    const controller = new AbortController()
+    void loadSupplierServices(accessToken, supplierId, controller.signal).then((items) => {
+      if (controller.signal.aborted) return
+      setResult({
+        supplierId,
+        options: items.filter((item) => item.isActive).map((item) => ({
+          value: item.expenseTypeId,
+          label: item.serviceName,
+          fundId: item.expenseFundId,
+          fundName: item.fundName,
+          fundBalance: item.fundBalance,
+        })),
+        error: null,
+      })
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      setResult({
+        supplierId,
+        options: [],
+        error: error instanceof Error ? error.message : 'Не удалось загрузить услуги поставщика.',
+      })
+    })
+    return () => controller.abort()
+  }, [accessToken, loadSupplierServices, supplierId])
+
+  const primaryExpenseType = getSupplierAccrualExpenseType(supplier, expenseTypes)
+  const serviceOptions = [
+    ...(primaryExpenseType && supplier?.expenseFundId ? [{
+      value: primaryExpenseType.id,
+      label: primaryExpenseType.name,
+      fundId: supplier.expenseFundId,
+      fundName: supplier.expenseFundName ?? '',
+      fundBalance: supplier.expenseFundBalance ?? null,
+    }] : []),
+    ...(result?.supplierId === supplierId ? result?.options ?? [] : []),
+  ]
+  return { serviceOptions, serviceLoadError: result?.supplierId === supplierId ? result?.error : null }
+}
+
 export function NewExpensePrototypeDialog({
   availableAmounts,
   expenseTypes,
@@ -7063,6 +7211,7 @@ export function NewExpensePrototypeDialog({
   accessToken,
   preset,
   suppliers,
+  loadSupplierServices,
   onClose,
   onSubmit,
 }: {
@@ -7072,6 +7221,7 @@ export function NewExpensePrototypeDialog({
   accessToken: string
   preset: ExpensePrototypeDialogPreset
   suppliers: SupplierDto[]
+  loadSupplierServices?: DictionaryClient['getSupplierServices']
   onClose: () => void
   onSubmit: (request: ExpensePrototypeSubmitRequest) => Promise<string | null>
 }) {
@@ -7084,7 +7234,7 @@ export function NewExpensePrototypeDialog({
   const availableSuppliers = suppliers.filter((supplier) => Boolean(
     getSupplierAccrualExpenseType(supplier, expenseTypes) && supplier.expenseFundId,
   ))
-  const initialSupplier = availableSuppliers.find((supplier) => supplier.id === editedRecord?.supplierId)
+  const initialSupplier = availableSuppliers.find((supplier) => supplier.id === (editedRecord?.supplierId ?? preset.supplierId))
     ?? availableSuppliers.find((supplier) => supplier.expenseTypeId === presetExpenseType?.id)
     ?? getFirstLinkedSupplier(availableSuppliers, expenseTypes)
   const initialPaymentSource = editedRecord?.expensePaymentSource ?? preset.expensePaymentSource
@@ -7095,7 +7245,7 @@ export function NewExpensePrototypeDialog({
   const [expenseTypeId, setExpenseTypeId] = useState(
     (editedRecord?.expensePaymentSource ?? preset.expensePaymentSource) === 'cash'
       ? editedRecord?.expenseTypeId ?? (presetExpenseType ?? expenseTypes.find((expenseType) => !expenseType.isArchived))?.id ?? ''
-      : editedRecord?.expenseTypeId ?? getSupplierAccrualExpenseType(initialSupplier, expenseTypes)?.id ?? '',
+      : editedRecord?.expenseTypeId ?? presetExpenseType?.id ?? getSupplierAccrualExpenseType(initialSupplier, expenseTypes)?.id ?? '',
   )
   const [expenseFundId, setExpenseFundId] = useState(editedRecord?.expenseFundId ?? (initialPaymentSource === 'cash' ? '' : initialSupplier?.expenseFundId ?? ''))
   const [expensePaymentType, setExpensePaymentType] = useState<ExpensePaymentType>(editedRecord?.expensePaymentType ?? 'with_receipt')
@@ -7103,14 +7253,18 @@ export function NewExpensePrototypeDialog({
   const [confirmNegativeFundBalance, setConfirmNegativeFundBalance] = useState(false)
   const [serverFundConfirmationRequired, setServerFundConfirmationRequired] = useState(false)
   const [operationDate, setOperationDate] = useState(editedRecord?.operationDate ?? getLocalDateInputValue())
-  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
+  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? preset.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
   const [amount, setAmount] = useState(editedRecord ? String(editedRecord.amount) : preset.amount ? String(preset.amount) : '')
   const [documentNumber, setDocumentNumber] = useState(editedRecord?.documentNumber ?? '')
   const [comment, setComment] = useState(editedRecord?.comment ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId)
-  const knownFundBalance = isCashExpense ? null : selectedSupplier?.expenseFundBalance ?? null
+  const { serviceOptions, serviceLoadError } = useSupplierExpenseServices(
+    isCashExpense ? undefined : selectedSupplier, expenseTypes, loadSupplierServices, accessToken,
+  )
+  const selectedService = serviceOptions.find((service) => service.value === expenseTypeId)
+  const knownFundBalance = isCashExpense ? null : selectedService?.fundBalance ?? null
   const needsFundConfirmation = serverFundConfirmationRequired || (knownFundBalance !== null && (parsePaymentMoney(amount) ?? 0) > knownFundBalance)
   function resetFundConfirmation() {
     setConfirmNegativeFundBalance(false)
@@ -7129,7 +7283,7 @@ export function NewExpensePrototypeDialog({
       setError('Выберите услугу или статью выплаты.')
       return
     }
-    if (!isCashExpense && !selectedSupplier?.expenseFundId) {
+    if (!isCashExpense && !selectedService?.fundId) {
       setError('Для услуги поставщика должен быть настроен фонд расходования.')
       return
     }
@@ -7154,7 +7308,7 @@ export function NewExpensePrototypeDialog({
         expenseTypeId,
         expensePaymentType,
         expensePaymentSource,
-        expenseFundId: expenseFundId || undefined,
+        expenseFundId: (isCashExpense ? expenseFundId : selectedService?.fundId) || undefined,
         confirmNegativeFundBalance: needsFundConfirmation && confirmNegativeFundBalance,
         operationDate,
         accountingMonth: `${accountingMonth}-01`,
@@ -7246,21 +7400,21 @@ export function NewExpensePrototypeDialog({
               value={expenseTypeId}
               options={isCashExpense
                 ? expenseTypes.filter((expenseType) => !expenseType.isArchived).map((expenseType) => ({ value: expenseType.id, label: expenseType.name }))
-                : expenseTypeId
-                  ? [{ value: expenseTypeId, label: expenseTypes.find((expenseType) => expenseType.id === expenseTypeId)?.name ?? 'Настроенная услуга' }]
-                  : [{ value: '', label: 'Услуга не настроена' }]}
+                : serviceOptions.length > 0 ? serviceOptions : [{ value: '', label: 'Услуга не настроена' }]}
               onChange={(nextExpenseTypeId) => {
                 setExpenseTypeId(nextExpenseTypeId)
+                resetFundConfirmation()
                 setError(null)
               }}
-              disabled={!isCashExpense || saving} />
+              disabled={saving || (!isCashExpense && serviceOptions.length <= 1)} />
           </FormField>
           {!isCashExpense ? <p className="form-hint">
-            Фонд расходования: {selectedSupplier?.expenseFundName ?? 'не настроен'}
-            {selectedSupplier?.expenseFundId
-              ? ` · доступно в фонде ${formatMoney(selectedSupplier.expenseFundBalance ?? 0)}`
+            Фонд расходования: {selectedService?.fundName || 'не настроен'}
+            {selectedService?.fundId
+              ? ` · доступно в фонде ${formatMoney(selectedService.fundBalance ?? 0)}`
               : ''}
           </p> : null}
+          {serviceLoadError ? <FormError>{serviceLoadError}</FormError> : null}
           {isCashExpense ? <>
             {funds.loading ? <LoadingSkeleton label="Загружаем фонды расходования" rows={1} columns={1} /> : null}
             {funds.error ? <AsyncErrorState message={funds.error} onRetry={funds.reload} retrying={funds.loading} /> : null}
@@ -7338,12 +7492,14 @@ export function NewExpensePrototypeDialog({
 
 function StaffPaymentPrototypeDialog({
   availableCashAmount,
+  availableBankAmount,
   preset,
   staffMembers,
   onClose,
   onSubmit,
 }: {
   availableCashAmount: number
+  availableBankAmount: number
   preset: StaffPaymentPrototypeDialogPreset
   staffMembers: StaffMemberDto[]
   onClose: () => void
@@ -7352,13 +7508,17 @@ function StaffPaymentPrototypeDialog({
   const dialogRef = useFocusTrap<HTMLElement>(true)
   const cancelRef = useFocusOnOpen<HTMLButtonElement>(true)
   const editedRecord = preset.record
+  const [expensePaymentSource, setExpensePaymentSource] = useState<ExpensePaymentSource>(editedRecord?.expensePaymentSource ?? 'cash')
+  const balance = expensePaymentSource === 'cash' ? availableCashAmount : availableBankAmount
+  const availableBalance = balance + (editedRecord?.expensePaymentSource === expensePaymentSource ? editedRecord.amount : 0)
+  const balanceLocation = expensePaymentSource === 'cash' ? 'В кассе' : 'На банковском счёте'
   const normalizedPresetName = preset.staffMemberName?.trim().toLocaleLowerCase('ru-RU') ?? ''
   const presetStaffMember = normalizedPresetName
     ? staffMembers.find((member) => member.fullName.trim().toLocaleLowerCase('ru-RU').includes(normalizedPresetName))
     : null
-  const [staffMemberId, setStaffMemberId] = useState(editedRecord?.staffMemberId ?? presetStaffMember?.id ?? staffMembers[0]?.id ?? '')
+  const [staffMemberId, setStaffMemberId] = useState(editedRecord?.staffMemberId ?? preset.staffMemberId ?? presetStaffMember?.id ?? staffMembers[0]?.id ?? '')
   const [operationDate, setOperationDate] = useState(editedRecord?.operationDate ?? getLocalDateInputValue())
-  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
+  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? preset.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
   const [amount, setAmount] = useState(editedRecord ? String(editedRecord.amount) : preset.amount ? String(preset.amount) : '')
   const [documentNumber, setDocumentNumber] = useState(editedRecord?.documentNumber ?? '')
   const [comment, setComment] = useState(editedRecord?.comment ?? '')
@@ -7385,8 +7545,8 @@ function StaffPaymentPrototypeDialog({
       setError('Укажите сумму выплаты сотруднику больше нуля.')
       return
     }
-    if (parsedAmount > availableCashAmount) {
-      setError(`В кассе недостаточно средств. Доступно ${formatMoney(availableCashAmount)}.`)
+    if (parsedAmount > availableBalance) {
+      setError(`${balanceLocation} недостаточно средств. Доступно ${formatMoney(availableBalance)}.`)
       return
     }
 
@@ -7395,6 +7555,7 @@ function StaffPaymentPrototypeDialog({
     try {
       const submitError = await onSubmit({
         staffMemberId,
+        expensePaymentSource,
         operationDate,
         accountingMonth: `${accountingMonth}-01`,
         amount: parsedAmount,
@@ -7426,7 +7587,19 @@ function StaffPaymentPrototypeDialog({
           </button>
         </div>
         <form className="dictionary-modal-form payments-prototype-modal-form" noValidate onSubmit={handleSubmit}>
-          <p className="form-hint">Источник выплаты: <strong>касса</strong>. Доступно {formatMoney(availableCashAmount)}. Фонд расходования не требуется.</p>
+          <FormField label="Источник выплаты">
+            <SelectControl
+              aria-label="Источник выплаты сотруднику"
+              value={expensePaymentSource}
+              options={[{ value: 'cash', label: 'Касса' }, { value: 'bank', label: 'Банковский счёт' }]}
+              disabled={saving}
+              onChange={(value) => {
+                setExpensePaymentSource(value === 'bank' ? 'bank' : 'cash')
+                setError(null)
+              }}
+            />
+          </FormField>
+          <p className="form-hint">{balanceLocation} доступно {formatMoney(availableBalance)}. Фонд расходования не требуется.</p>
           {error ? <FormError>{error}</FormError> : null}
           <FormField label="Сотрудник">
             <SelectControl
@@ -7556,6 +7729,70 @@ function StaffSalaryAdjustmentCancelDialog({
           <button className="secondary-button danger" type="button" disabled={saving} onClick={onConfirm}>{saving ? 'Отменяем…' : 'Отменить запись'}</button>
           <button ref={cancelRef} className="secondary-button" type="button" disabled={saving} onClick={onClose}>Назад</button>
         </div>
+      </section>
+    </div>
+  )
+}
+
+function StaffSalaryAccrualEditDialog({ name, month, amount, onSave, onClose }: {
+  name: string
+  month: string
+  amount: number
+  onSave: (amount: number, reason: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [actionCommentsRequired] = useActionCommentSettings()
+  const [draft, setDraft] = useState(String(amount))
+  const [reason, setReason] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const dialogRef = useFocusTrap<HTMLElement>(true)
+  const cancelRef = useFocusOnOpen<HTMLButtonElement>(true)
+  useEscapeKey(!saving, onClose)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const nextAmount = parsePaymentMoney(draft)
+    if (!draft.trim() || !Number.isFinite(nextAmount) || nextAmount < 0) {
+      setError('Укажите сумму оклада не меньше нуля.')
+      return
+    }
+    if (actionCommentsRequired && !reason.trim()) {
+      setError('Укажите основание для изменения оклада.')
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(nextAmount, reason.trim())
+      onClose()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Не удалось сохранить оклад.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation">
+      <section ref={dialogRef} className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-salary-accrual-title" aria-describedby="staff-salary-accrual-description">
+        <div className="detail-dialog-header">
+          <div><h3 id="staff-salary-accrual-title">Изменить начисленный оклад</h3><p id="staff-salary-accrual-description">{name} · {formatMonth(month)}</p></div>
+        </div>
+        <form className="dictionary-modal-form payments-prototype-modal-form" noValidate onSubmit={submit}>
+          {error ? <FormError>{error}</FormError> : null}
+          <FormField label="Сумма оклада">
+            <MoneyTextInput aria-label="Сумма оклада" value={draft} min={0} required disabled={saving} onValueChange={setDraft} />
+          </FormField>
+          <FormField label="Основание">
+            <textarea aria-label="Основание изменения оклада" value={reason} maxLength={1000} required={actionCommentsRequired} disabled={saving} onChange={(event) => setReason(event.target.value)} />
+          </FormField>
+          <div className="detail-dialog-actions">
+            <button className="secondary-button" type="submit" disabled={saving}>{saving ? 'Сохраняем…' : 'Сохранить изменения'}</button>
+            <button ref={cancelRef} className="ghost-button" type="button" disabled={saving} onClick={onClose}>Отмена</button>
+          </div>
+        </form>
       </section>
     </div>
   )
@@ -7694,12 +7931,16 @@ function StaffSalaryAdjustmentPrototypeDialog({
 }
 
 function NewAccrualPrototypeDialog({
+  accessToken,
+  loadSupplierServices,
   expenseTypes,
   preset,
   suppliers,
   onClose,
   onSubmit,
 }: {
+  accessToken: string
+  loadSupplierServices: DictionaryClient['getSupplierServices']
   expenseTypes: AccountingTypeDto[]
   preset: SupplierAccrualPrototypeDialogPreset
   suppliers: SupplierDto[]
@@ -7721,6 +7962,16 @@ function NewAccrualPrototypeDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId)
+  const { serviceOptions, serviceLoadError } = useSupplierExpenseServices(
+    selectedSupplier, expenseTypes, loadSupplierServices, accessToken,
+  )
+  const isOriginalService = Boolean(editedItem && supplierId === preset.row?.supplierId && expenseTypeId === preset.row?.expenseTypeId)
+  const selectedService = serviceOptions.find((service) => service.value === expenseTypeId)
+  const accrualServiceOptions = isOriginalService && !selectedService
+    ? [{ value: expenseTypeId, label: preset.row?.item ?? 'Связанная услуга' }, ...serviceOptions]
+    : serviceOptions
+  const fundName = isOriginalService ? preset.row?.expenseFundName : selectedService?.fundName
+
   useEscapeKey(!saving, onClose)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -7734,7 +7985,7 @@ function NewAccrualPrototypeDialog({
       setError('Для выбранного поставщика не настроена услуга начисления.')
       return
     }
-    if (!selectedSupplier?.expenseFundId) {
+    if (!selectedService && !isOriginalService) {
       setError('Для услуги поставщика должен быть настроен фонд расходования.')
       return
     }
@@ -7803,19 +8054,14 @@ function NewAccrualPrototypeDialog({
           </FormField>
           <FormField
             label="Услуга"
-            hint={`Фонд расходования: ${selectedSupplier?.expenseFundName ?? 'не настроен'}`}>
+            hint={`Фонд расходования: ${fundName || (isOriginalService ? 'из сохранённого начисления' : 'не настроен')}`}>
             <SelectControl
               aria-label="Услуга начисления поставщику"
               required
               value={expenseTypeId}
-              options={expenseTypeId
-                ? [{
-                    value: expenseTypeId,
-                    label: expenseTypes.find((item) => item.id === expenseTypeId)?.name ?? 'Связанная услуга',
-                  }]
-                : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
-              onChange={() => undefined}
-              disabled />
+              options={accrualServiceOptions.length > 0 ? accrualServiceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
+              onChange={(value) => { setExpenseTypeId(value); setError(null) }}
+              disabled={saving || accrualServiceOptions.length < 2} />
           </FormField>
           <FormField label="Месяц">
             <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={accountingMonth} required disabled={saving} onChange={(nextAccountingMonth) => {
@@ -7835,6 +8081,7 @@ function NewAccrualPrototypeDialog({
           <FormField label="Комментарий">
             <textarea aria-label="Комментарий начисления поставщику" rows={5} value={comment} disabled={saving} onChange={(event) => setComment(event.target.value)} />
           </FormField>
+          {serviceLoadError ? <FormError>{serviceLoadError}</FormError> : null}
           {error ? <FormError>{error}</FormError> : null}
           <div className="detail-dialog-actions">
             <button className="secondary-button" type="submit" disabled={saving}>{saving ? 'Сохраняем...' : 'Сохранить'}</button>

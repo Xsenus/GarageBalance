@@ -4,6 +4,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { reportsApi } from './reportsApi'
 
 describe('reportsApi', () => {
+  it('uses authenticated JSON for a long garage selection in the report and both exports', async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+      .mockImplementation(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const garageIds = Array.from({ length: 250 }, (_, index) => `00000000-0000-0000-0000-${String(index).padStart(12, '0')}`)
+    const params = { monthFrom: '2026-11-01', monthTo: '2026-11-01', garageIds, groupAccruals: true, sortBy: 'garageNumber' }
+    await reportsApi.getGarageReport('token', params)
+    await reportsApi.exportGarageReportXlsx('token', params)
+    await reportsApi.exportGarageReportPdf('token', params)
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/reports/garages/query',
+      '/api/reports/garages/query/export/xlsx',
+      '/api/reports/garages/query/export/pdf',
+    ])
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init?.method).toBe('POST')
+      expect(init?.body).toBe(JSON.stringify(params))
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer token')
+      expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+    }
+  })
+
   it('loads daily service payments and exports with filters, POST and cancellation', async () => {
     const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValueOnce(new Response(JSON.stringify({ data: { rows: [] } }), { status: 200 }))
       .mockImplementation(async () => new Response('fixture', { status: 200 }))

@@ -215,7 +215,7 @@ public sealed class EfExpenseWorksheetQuery(
                 CounterpartyName = (string?)null,
                 TypeId = (Guid?)period.Id,
                 TypeName = (string?)null,
-                TypeCode = (string?)null,
+                TypeCode = period.IsMonthOverride ? "month_override" : null,
                 Amount = period.Rate,
                 IncomeTotal = 0m,
                 BankDepositTotal = 0m,
@@ -658,6 +658,27 @@ public sealed class EfExpenseWorksheetQuery(
                 StaffCreatedAtUtc = (DateTimeOffset?)null
             });
 
+        var additionalSupplierFunds = dbContext.SupplierServiceAssignments.AsNoTracking()
+            .Where(assignment => !assignment.IsArchived && !assignment.Supplier.IsArchived && !assignment.SupplierService.IsArchived &&
+                !assignment.ExpenseFund.IsArchived && !assignment.ExpenseType.IsArchived)
+            .Select(assignment => new
+            {
+                Category = SupplierFundCategory,
+                SupplierId = (Guid?)assignment.SupplierId,
+                StaffMemberId = (Guid?)assignment.ExpenseFundId,
+                CounterpartyName = (string?)assignment.ExpenseFund!.Name,
+                TypeId = (Guid?)assignment.ExpenseTypeId,
+                TypeName = (string?)null,
+                TypeCode = (string?)null,
+                Amount = assignment.ExpenseFund!.Balance,
+                IncomeTotal = 0m,
+                BankDepositTotal = 0m,
+                CashExpenseTotal = 0m,
+                BankExpenseTotal = 0m,
+                HistoryStartMonth = (DateOnly?)null,
+                StaffCreatedAtUtc = (DateTimeOffset?)null
+            });
+
         var supplierStartingBalances = dbContext.Suppliers
             .AsNoTracking()
             .Where(supplier =>
@@ -726,6 +747,7 @@ public sealed class EfExpenseWorksheetQuery(
             .Concat(bankDeposits)
             .Concat(balanceAdjustments)
             .Concat(supplierFunds)
+            .Concat(additionalSupplierFunds)
             .Concat(salaryConfiguration)
             .Concat(supplierStartingBalances)
             .ToListAsync(cancellationToken);
@@ -781,7 +803,8 @@ public sealed class EfExpenseWorksheetQuery(
                 Id = row.TypeId!.Value,
                 StaffMemberId = row.StaffMemberId!.Value,
                 EffectiveFrom = row.HistoryStartMonth!.Value,
-                Rate = row.Amount
+                Rate = row.Amount,
+                IsMonthOverride = row.TypeCode == "month_override"
             })
             .OrderBy(period => period.EffectiveFrom)
             .ToList();
@@ -848,8 +871,10 @@ public sealed class EfExpenseWorksheetQuery(
                         ratePeriodsByStaff[row.StaffMemberId.Value].ToList(),
                         employmentPeriodsByStaff[row.StaffMemberId.Value].ToList()),
                     OpeningBaseAccrualAmount = StaffSalaryTimeline.CalculateBaseAccrual(
-                        MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc!.Value)
-                            ?? DateOnly.FromDateTime(row.StaffCreatedAtUtc.Value.UtcDateTime)),
+                        StaffSalaryTimeline.GetAccountingStartMonth(
+                            MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc!.Value)
+                                ?? DateOnly.FromDateTime(row.StaffCreatedAtUtc.Value.UtcDateTime)),
+                            ratePeriodsByStaff[row.StaffMemberId.Value]),
                         monthFrom.AddMonths(-1),
                         row.Amount,
                         MonthPeriod.Normalize(businessDateProvider?.ToBusinessDate(row.StaffCreatedAtUtc.Value)

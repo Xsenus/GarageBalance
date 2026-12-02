@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, MouseEvent, ReactNode, RefObject } from 'react'
-import { FileText, Gauge, LoaderCircle, Pencil, RotateCcw, Save, Search, Trash2, UserPlus, UsersRound, X } from 'lucide-react'
+import { ClipboardPlus, FileText, Gauge, LoaderCircle, Pencil, RotateCcw, Save, Search, Trash2, UserPlus, UsersRound, X } from 'lucide-react'
 import type { AuthResponse } from '../../services/authApi'
-import type { SupplierServiceDto, UpsertSupplierServiceRequest, DictionaryClient, GarageColumnFilters, GarageDto, GarageMeterStartValueDto, OwnerDto, StaffDepartmentDto, StaffMemberDto, SupplierContactDto, SupplierDto, SupplierGroupDto, UpsertGarageRequest, UpsertOwnerRequest, UpsertStaffMemberRequest, UpsertSupplierContactRequest, UpsertSupplierRequest } from '../../services/dictionariesApi'
+import type { SupplierServiceAssignment, SupplierServiceDto, UpsertSupplierServiceRequest, DictionaryClient, GarageColumnFilters, GarageDto, GarageMeterStartValueDto, OwnerDto, StaffDepartmentDto, StaffMemberDto, SupplierContactDto, SupplierDto, SupplierGroupDto, UpsertGarageRequest, UpsertOwnerRequest, UpsertStaffMemberRequest, UpsertSupplierContactRequest, UpsertSupplierRequest } from '../../services/dictionariesApi'
 import type { FinanceClient, GarageBalanceHistoryDto } from '../../services/financeApi'
 import type { FundOptionDto, FundsClient } from '../../services/fundsApi'
 import type { DadataAddressSuggestionDto, DadataPartySuggestionDto, IntegrationClient } from '../../services/integrationsApi'
@@ -144,6 +144,7 @@ type ContractorGarageRow = {
 }
 
 type ContractorSupplierRow = {
+  additionalServices?: SupplierServiceAssignment[]
   id: string
   version?: string
   name: string
@@ -185,6 +186,7 @@ type ContractorStaffRow = {
   employmentStartDate: string
   employmentEndDate: string
   isDeleted: boolean
+  rateEffectiveMonth?: string
 }
 
 type ContractorFinancialReportTarget =
@@ -745,6 +747,7 @@ function createSupplierRequestFromRow(row: ContractorSupplierRow, groupId: strin
     startingDebt: parsePrototypeMoney(normalized.startingDebt),
     comment: normalized.comment.trim(),
     supplierServiceId: normalized.serviceId,
+    ...(normalized.additionalServices ? { additionalServices: normalized.additionalServices } : {}),
     expenseTypeId: normalized.expenseTypeId,
     expenseFundId: normalized.expenseFundId,
     version: normalized.version,
@@ -770,6 +773,7 @@ function createStaffMemberRequestFromRow(row: ContractorStaffRow, departmentId: 
     rate: parsePrototypeMoney(row.rate),
     employmentStartDate: row.employmentStartDate,
     employmentEndDate: row.employmentEndDate || null,
+    ...(row.rateEffectiveMonth ? { rateEffectiveFrom: row.rateEffectiveMonth + '-01' } : {}),
   }
 }
 
@@ -2975,7 +2979,7 @@ export function ContractorsPrototypePanel({ auth, dictionaryClient, financeClien
       {meterHistoryTarget ? <GarageMeterHistoryDialog auth={auth} financeClient={financeClient} garage={meterHistoryTarget} onClose={() => setMeterHistoryTarget(null)} onChanged={() => setSectionReloadRevision((value) => value + 1)} /> : null}
       {meterReplacementTarget ? <GarageMeterReplacementDialog auth={auth} dictionaryClient={dictionaryClient} financeClient={financeClient} garage={meterReplacementTarget}
         onClose={() => setMeterReplacementTarget(null)} onSaved={() => { setMeterReplacementTarget(null); setSectionReloadRevision((value) => value + 1) }} /> : null}
-      {modal?.type === 'supplier' ? <SupplierPrototypeDialog accessToken={auth.accessToken} canAdjustOpeningData={canAdjustOpeningData} funds={serviceFunds} integrationClient={integrationClient} item={modal.item} services={supplierServices} onAdjustOpeningBalance={openSupplierOpeningBalanceAdjustment} onClose={() => setModal(null)} onOpenFinancialReport={openSupplierFinancialReport} onSave={saveSupplier} /> : null}
+      {modal?.type === 'supplier' ? <SupplierPrototypeDialog accessToken={auth.accessToken} canAdjustOpeningData={canAdjustOpeningData} dictionaryClient={dictionaryClient} funds={serviceFunds} integrationClient={integrationClient} item={modal.item} services={supplierServices} onAdjustOpeningBalance={openSupplierOpeningBalanceAdjustment} onClose={() => setModal(null)} onOpenFinancialReport={openSupplierFinancialReport} onSave={saveSupplier} /> : null}
       {modal?.type === 'service' ? <SupplierServiceDialog edit={modal.edit} services={supplierServices} onClose={() => setModal(null)} onSave={saveSupplierService} /> : null}
       {modal?.type === 'employee' ? <EmployeePrototypeDialog departments={departments} item={modal.item} onClose={() => setModal(null)} onOpenFinancialReport={openEmployeeFinancialReport} onSave={saveEmployee} /> : null}
       {modal?.type === 'department' ? <DepartmentPrototypeDialog item={modal.item} onClose={() => setModal(null)} onSave={saveDepartment} /> : null}
@@ -3442,6 +3446,7 @@ function getEmployeePrototypeChanges(previous: ContractorStaffRow, next: Contrac
     createPrototypeChangeEntry('Дата увольнения', formatDateOnly(previous.employmentEndDate), formatDateOnly(next.employmentEndDate)),
     createPrototypeChangeEntry('Отдел', previous.department, next.department),
     createPrototypeChangeEntry('Ставка', previous.rate, next.rate),
+    createPrototypeChangeEntry('Ставка действует с', '', next.rateEffectiveMonth ? formatMonth(next.rateEffectiveMonth + '-01') : ''),
   ])
 }
 
@@ -4015,7 +4020,7 @@ function getDepartmentPrototypeChanges(previous: ContractorDepartmentRow, next: 
   ])
 }
 
-function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, funds, integrationClient, item, services, onAdjustOpeningBalance, onClose, onOpenFinancialReport, onSave }: { accessToken: string; canAdjustOpeningData: boolean; funds: FundOptionDto[]; integrationClient: IntegrationClient; item?: ContractorSupplierRow; services: SupplierServiceDto[]; onAdjustOpeningBalance: (item: ContractorSupplierRow) => void; onClose: () => void; onOpenFinancialReport: (item: ContractorSupplierRow) => void; onSave: (item: ContractorSupplierRow) => Promise<void> }) {
+function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, dictionaryClient, funds, integrationClient, item, services, onAdjustOpeningBalance, onClose, onOpenFinancialReport, onSave }: { accessToken: string; canAdjustOpeningData: boolean; dictionaryClient: DictionaryClient; funds: FundOptionDto[]; integrationClient: IntegrationClient; item?: ContractorSupplierRow; services: SupplierServiceDto[]; onAdjustOpeningBalance: (item: ContractorSupplierRow) => void; onClose: () => void; onOpenFinancialReport: (item: ContractorSupplierRow) => void; onSave: (item: ContractorSupplierRow) => Promise<void> }) {
   const [actionCommentsRequired] = useActionCommentSettings()
   const activeServices = services.filter((service) =>
     service.id === item?.serviceId || !service.isArchived)
@@ -4033,6 +4038,32 @@ function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, funds, int
   const [contactRestoreTarget, setContactRestoreTarget] = useState<ContractorSupplierContact | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [existingServiceAssignments, setExistingServiceAssignments] = useState<SupplierServiceAssignment[] | null>(
+    item && dictionaryClient.getSupplierServices ? null : [],
+  )
+  const additionalServices = form.additionalServices ?? existingServiceAssignments ?? []
+  const itemId = item?.id
+
+  useEffect(() => {
+    if (!itemId || !dictionaryClient.getSupplierServices) return
+    const controller = new AbortController()
+    void dictionaryClient.getSupplierServices(accessToken, itemId, controller.signal).then((items) => {
+      if (!controller.signal.aborted) setExistingServiceAssignments(items.map(({ supplierServiceId, expenseFundId }) => ({ supplierServiceId, expenseFundId })))
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        setSaveError(error instanceof Error ? error.message : 'Не удалось загрузить дополнительные услуги.')
+      }
+    })
+    return () => controller.abort()
+  }, [accessToken, dictionaryClient, itemId])
+
+  function updateAdditionalService(index: number, changes: Partial<SupplierServiceAssignment>) {
+    setForm((current) => ({
+      ...current,
+      additionalServices: additionalServices.map((service, rowIndex) => rowIndex === index ? { ...service, ...changes } : service),
+    }))
+  }
+
   useRestoreFocusOnClose(true)
   useRestoreFocusOnClose(Boolean(contactDeleteTarget))
   useRestoreFocusOnClose(Boolean(contactRestoreTarget))
@@ -4083,6 +4114,10 @@ function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, funds, int
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (form.additionalServices?.some((assignment) => !assignment.supplierServiceId || !assignment.expenseFundId)) {
+      setSaveError('Выберите услугу и фонд в каждой дополнительной строке.')
+      return
+    }
 
     if (form.serviceId && !form.expenseFundId) {
       setSaveError('Для поставщика с услугой выберите фонд расходования.')
@@ -4215,6 +4250,42 @@ function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, funds, int
                 />
               </FormField>
             </div>
+            {additionalServices.map((assignment, index) => (
+              <div className="contractors-supplier-primary-grid" key={index}>
+                <FormField label="Дополнительная услуга">
+                  <SelectControl
+                    aria-label={`Дополнительная услуга ${index + 1}`}
+                    value={assignment.supplierServiceId}
+                    options={[
+                      { value: '', label: 'Выберите услугу' },
+                      ...activeServices.filter((service) => service.id === assignment.supplierServiceId ||
+                        (service.id !== form.serviceId && !additionalServices.some((row) => row.supplierServiceId === service.id)))
+                        .map((service) => ({ value: service.id, label: service.name })),
+                    ]}
+                    disabled={saving}
+                    onChange={(supplierServiceId) => updateAdditionalService(index, { supplierServiceId })}
+                  />
+                </FormField>
+                <FormField label="Фонд услуги">
+                  <SelectControl
+                    aria-label={`Фонд дополнительной услуги ${index + 1}`}
+                    value={assignment.expenseFundId}
+                    options={[{ value: '', label: 'Выберите фонд' }, ...funds.filter((fund) => fund.allowOperations)
+                      .map((fund) => ({ value: fund.id, label: fund.name }))]}
+                    disabled={saving}
+                    onChange={(expenseFundId) => updateAdditionalService(index, { expenseFundId })}
+                  />
+                </FormField>
+                <button className="icon-button danger-icon-button" type="button" aria-label={`Убрать дополнительную услугу ${index + 1}`} disabled={saving} onClick={() =>
+                  setForm((current) => ({ ...current, additionalServices: additionalServices.filter((_, rowIndex) => rowIndex !== index) }))}>
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            <button className="secondary-button create-action-button" type="button" disabled={saving || !form.serviceId || existingServiceAssignments === null || additionalServices.length >= 20} onClick={() =>
+              setForm((current) => ({ ...current, additionalServices: [...additionalServices, { supplierServiceId: '', expenseFundId: '' }] }))}>
+              <ClipboardPlus size={16} aria-hidden="true" /> Добавить услугу поставщику
+            </button>
             <div className="contractors-modal-grid contractors-supplier-lookup-grid">
               <FormField label="ИНН">
                 <div className="suggest">
@@ -4508,6 +4579,17 @@ function EmployeePrototypeDialog({ departments, item, onClose, onOpenFinancialRe
                   <span>руб.</span>
                 </div>
               </FormField>
+              {item ? (
+                <FormField label="Ставка действует с">
+                  <LocalizedDatePicker
+                    ariaLabel="Месяц начала ставки"
+                    mode="month"
+                    placement="above"
+                    value={form.rateEffectiveMonth ?? ''}
+                    onChange={(rateEffectiveMonth) => { setForm({ ...form, rateEffectiveMonth }); setSaveError(null) }}
+                  />
+                </FormField>
+              ) : null}
             </div>
             <div className="detail-dialog-actions contractors-dialog-actions contractors-staff-actions">
               {item ? (

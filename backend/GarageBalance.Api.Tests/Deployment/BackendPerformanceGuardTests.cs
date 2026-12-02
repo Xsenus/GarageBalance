@@ -1156,6 +1156,10 @@ public sealed class BackendPerformanceGuardTests
     {
         var source = ReadApiSource("Infrastructure/Data/EfConsolidatedMonthlyReportQuery.cs");
 
+        var monthlyStart = source.IndexOf("public async Task<ConsolidatedMonthlyReportData> GetMonthlyDataAsync", StringComparison.Ordinal);
+        var serviceLinksSource = source[..monthlyStart];
+        var monthlySource = source[monthlyStart..];
+
         Assert.True(
             CountOccurrences(source, ".GroupBy(") >= 5,
             "Consolidated query must group monthly totals and complete income/expense breakdowns in the database.");
@@ -1165,7 +1169,8 @@ public sealed class BackendPerformanceGuardTests
         Assert.True(
             CountOccurrences(source, "group.Count()") >= 3,
             "Consolidated monthly row counts must be aggregated before materialization.");
-        Assert.Contains("new { operation.AccountingMonth, operation.OperationKind }", source, StringComparison.Ordinal);
+        Assert.Contains("new { operation.OperationDate, operation.OperationKind }", source, StringComparison.Ordinal);
+        Assert.Contains("date_trunc('month', \"OperationDate\"::timestamp)::date", source, StringComparison.Ordinal);
         Assert.Contains("operation.OperationKind == FinancialOperationKinds.Income", source, StringComparison.Ordinal);
         Assert.Contains("operation.OperationKind == FinancialOperationKinds.Expense", source, StringComparison.Ordinal);
         Assert.Contains("incomeBreakdownQuery", source, StringComparison.Ordinal);
@@ -1174,7 +1179,8 @@ public sealed class BackendPerformanceGuardTests
         Assert.Contains(".Concat(accrualMonthlyQuery)", source, StringComparison.Ordinal);
         Assert.Contains(".Concat(readingMonthlyQuery)", source, StringComparison.Ordinal);
         Assert.Contains(".Concat(garageStartingBalanceQuery)", source, StringComparison.Ordinal);
-        Assert.Equal(6, CountOccurrences(source, ".Concat("));
+        Assert.Equal(6, CountOccurrences(monthlySource, ".Concat("));
+        Assert.Equal(1, CountOccurrences(serviceLinksSource, ".ToListAsync(cancellationToken)"));
         Assert.True(CountOccurrences(source, ".ToListAsync(cancellationToken)") >= 1);
         Assert.Contains("transfer.TransferDate < periodEndExclusive", source, StringComparison.Ordinal);
         Assert.Contains("operation.OperationDate < periodEndExclusive", source, StringComparison.Ordinal);

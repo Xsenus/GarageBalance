@@ -5927,6 +5927,7 @@ describe('App', () => {
     await user.click(within(staffDialog).getByRole('option', { name: nextDepartment.name }))
     await user.clear(within(staffDialog).getByLabelText('Ставка сотрудника'))
     await user.type(within(staffDialog).getByLabelText('Ставка сотрудника'), '45000')
+    await user.type(within(staffDialog).getByLabelText('Месяц начала ставки'), '07.2026')
     const saveButton = within(staffDialog).getByRole('button', { name: /Сохранить/i })
     await user.click(saveButton)
 
@@ -5956,6 +5957,7 @@ describe('App', () => {
       rate: 45000,
       employmentStartDate: '2026-05-15',
       employmentEndDate: '2026-08-20',
+      rateEffectiveFrom: '2026-07-01',
     })))
     const updatedStaffRow = within(staffTable).getByText('Петрова Ольга').closest('[role="row"]')
     if (!updatedStaffRow) {
@@ -11364,7 +11366,13 @@ describe('App', () => {
     const staffPaymentButton = within(prototype).getByRole('button', { name: 'Оплатить сотрудника Петрова' })
     await user.click(staffPaymentButton)
     const staffPaymentDialog = await screen.findByRole('dialog', { name: 'Выплата сотруднику' })
-    expect(within(staffPaymentDialog).getByText(/Источник выплаты:/)).toHaveTextContent('касса')
+    const staffPaymentSource = within(staffPaymentDialog).getByRole('combobox', { name: 'Источник выплаты сотруднику' })
+    expect(staffPaymentSource).toHaveTextContent('Касса')
+    await user.click(staffPaymentSource)
+    await user.click(within(staffPaymentDialog).getByRole('option', { name: 'Банковский счёт' }))
+    expect(within(staffPaymentDialog).getByText(/На банковском счёте доступно/)).toBeInTheDocument()
+    await user.click(staffPaymentSource)
+    await user.click(within(staffPaymentDialog).getByRole('option', { name: 'Касса' }))
     expect(within(staffPaymentDialog).getByText(/Фонд расходования не требуется/)).toBeInTheDocument()
     const staffPaymentMember = within(staffPaymentDialog).getByRole('combobox', { name: 'Сотрудник выплаты' })
     expect(staffPaymentMember).toHaveClass('select-control__trigger')
@@ -11381,7 +11389,7 @@ describe('App', () => {
     expect(staffPaymentMonth.closest('.localized-date-picker')).not.toBeNull()
     const staffPaymentAmount = within(staffPaymentDialog).getByLabelText('Сумма выплаты сотруднику')
     expect(staffPaymentAmount).toHaveValue('40 000.00')
-    expect(within(staffPaymentDialog).getByText(/Доступно 201 600\.00/)).toBeInTheDocument()
+    expect(within(staffPaymentDialog).getByText(/доступно 201 600\.00/)).toBeInTheDocument()
     await user.clear(staffPaymentAmount)
     await user.type(staffPaymentAmount, '250000')
     const worksheetRequestsBeforeStaffPayment = expenseWorksheetRequestCount
@@ -11420,6 +11428,7 @@ describe('App', () => {
       operationDate: '2026-06-30',
       accountingMonth: '2026-06-01',
       amount: 40000,
+      expensePaymentSource: 'cash',
       documentNumber: 'STAFF-PAY-prototype',
       comment: 'Выплата сотруднику из формы',
     })
@@ -15554,6 +15563,16 @@ describe('App', () => {
     expect(await within(augustTable).findByRole('button', { name: 'Оплатить Водоснабжение' })).toBeInTheDocument()
     expect(within(augustTable).getAllByRole('columnheader')).toHaveLength(8)
     expect(getExpenseWorksheet).toHaveBeenCalledWith('token', { accountingMonth: '2026-08-01' }, expect.any(AbortSignal))
+
+    await user.clear(monthInput)
+    await user.type(monthInput, '06.2026')
+    const rangeTable = await within(prototype).findByRole('table', { name: 'Форма выплат за 06.2026 — 08.2026' })
+    expect(within(rangeTable).getAllByRole('columnheader')).toHaveLength(7)
+    const quickPayment = await within(rangeTable).findByRole('button', { name: 'Оплатить Водоснабжение' })
+    await user.click(quickPayment)
+    const dialog = await screen.findByRole('dialog', { name: 'Добавить выплату' })
+    expect(within(dialog).getByLabelText('Месяц выплаты')).toHaveValue('08.2026')
+    expect(getExpenseWorksheet.mock.calls.at(-1)?.[1]).toEqual({ accountingMonth: '2026-08-01' })
   })
 
   it('loads expense worksheet from finance backend and allows payment when the service difference is negative', async () => {
@@ -15666,6 +15685,8 @@ describe('App', () => {
     const expenseDialog = await screen.findByRole('dialog', { name: 'Добавить выплату' })
     expect(within(expenseDialog).getByLabelText('Сумма выплаты')).toHaveValue('29 500.00')
     const cashAndBankSummary = within(prototype).getByLabelText('Итоги кассы и банка')
+    expect(cashAndBankSummary.firstElementChild).toHaveTextContent('Касса')
+    expect(cashAndBankSummary.children[1]).toHaveTextContent('Сумма в банке')
     expect(within(prototype).getAllByText('12 000.00').length).toBeGreaterThan(0)
     expect(within(cashAndBankSummary).getByText('4 000.00')).toBeInTheDocument()
     expect(within(cashAndBankSummary).getByText('Касса + банк').closest('div')).toHaveTextContent('16 000.00')
@@ -16245,6 +16266,7 @@ describe('App', () => {
         amount: 2111, documentNumber: 'ШТ-8', reason: 'Нарушение графика', isCanceled: false, cancellationReason: null, version: `${expectedVersion}-restored`,
       }
     })
+    const updateStaffSalaryAccrual = vi.fn(async () => 46000)
     const getExpenseWorksheetStaffBreakdown = vi.fn(async () => ({
       staffMemberId: 'staff-member-1',
       expenseTypeId: 'expense-salary',
@@ -16286,7 +16308,7 @@ describe('App', () => {
         difference: null,
       }],
     }))
-    render(<App authClient={createAuthClient()} dictionaryClient={createDictionaryClient()} financeClient={createFinanceClient({ getExpenseWorksheet, getExpenseWorksheetStaffBreakdown, updateStaffPayment, updateStaffSalaryAdjustment, cancelStaffSalaryAdjustment, restoreStaffSalaryAdjustment })} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} settingsClient={createSettingsClient({ getPayoutMutationSettings: async () => ({ editEnabled: true, deleteEnabled: true, version: 'payout-version' }) })} userClient={createUserClient()} />)
+    render(<App authClient={createAuthClient()} dictionaryClient={createDictionaryClient()} financeClient={createFinanceClient({ getExpenseWorksheet, getExpenseWorksheetStaffBreakdown, updateStaffPayment, updateStaffSalaryAccrual, updateStaffSalaryAdjustment, cancelStaffSalaryAdjustment, restoreStaffSalaryAdjustment })} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} settingsClient={createSettingsClient({ getPayoutMutationSettings: async () => ({ editEnabled: true, deleteEnabled: true, version: 'payout-version' }) })} userClient={createUserClient()} />)
 
     await user.type(screen.getByLabelText('Пароль'), 'StrongPass123')
     await user.click(screen.getByRole('button', { name: 'Войти' }))
@@ -16304,6 +16326,13 @@ describe('App', () => {
     expect(within(detailsTable).getByText('За срочный ремонт ворот')).toBeInTheDocument()
     expect(within(detailsTable).getByText('Нарушение графика')).toBeInTheDocument()
     expect(within(detailsTable).getByText('Оклад по ставке')).toBeInTheDocument()
+    fireEvent.contextMenu(within(detailsTable).getByText('Оклад по ставке').closest('tr')!)
+    expect(screen.queryByRole('menuitem', { name: 'Удалить' })).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('menuitem', { name: 'Редактировать' }))
+    const salaryDialog = await screen.findByRole('dialog', { name: 'Изменить начисленный оклад' })
+    expect(within(salaryDialog).getByLabelText('Сумма оклада')).toHaveValue('45 000.00')
+    await user.click(within(salaryDialog).getByRole('button', { name: 'Отмена' }))
+    expect(updateStaffSalaryAccrual).not.toHaveBeenCalled()
     expect(within(detailsTable).getAllByText('Премия')).toHaveLength(1)
     expect(within(detailsTable).getAllByText('Штраф')).toHaveLength(1)
     expect(within(detailsTable).queryByRole('columnheader', { name: 'Действия' })).not.toBeInTheDocument()
@@ -25063,6 +25092,45 @@ describe('App', () => {
     expect(within(financePanel).getByText('Разбивка: 06.2026 300.00')).toBeInTheDocument()
   })
 
+  it('creates an accrual for an additional supplier service from the payments workspace', async () => {
+    const user = userEvent.setup()
+    const primary = createAccountingType({ id: 'water', name: 'Вода' })
+    const additional = createAccountingType({ id: 'heating', name: 'Отопление' })
+    const supplier = createSupplier({
+      id: 'supplier', name: 'Поставщик', expenseTypeId: primary.id,
+      expenseFundId: 'water-fund', expenseFundName: 'Водный фонд',
+    })
+    const dictionaryClient = createDictionaryClient({
+      getSuppliers: async () => [supplier],
+      getExpenseTypes: async () => [primary, additional],
+      getSupplierServices: async () => [{
+        supplierServiceId: 'heating-service', serviceName: additional.name, expenseTypeId: additional.id,
+        expenseFundId: 'heating-fund', fundName: 'Фонд отопления', fundBalance: 100, isActive: true,
+      }],
+    })
+    const financeClient = createStatefulFinanceClient()
+    const createSupplierAccrual = vi.spyOn(financeClient, 'createSupplierAccrual')
+    render(<App authClient={createAuthClient()} dictionaryClient={dictionaryClient} financeClient={financeClient} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} userClient={createUserClient()} />)
+
+    await user.type(screen.getByLabelText('Пароль'), 'StrongPass123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+    await openSection(user, 'Платежи')
+    const financePanel = within(await screen.findByRole('region', { name: 'Платежи' }))
+    const service = financePanel.getByRole('combobox', { name: 'Услуга начисления поставщику' })
+    await waitFor(() => expect(service).toBeEnabled())
+    await user.click(service)
+    await user.click(financePanel.getByRole('option', { name: additional.name }))
+    expect(financePanel.getByText('Фонд расходования: Фонд отопления')).toBeInTheDocument()
+    const amount = financePanel.getByRole('textbox', { name: 'Сумма начисления поставщику' })
+    await user.clear(amount)
+    await user.type(amount, '125')
+    await user.click(financePanel.getAllByRole('button', { name: 'Начислить' })[1])
+
+    await waitFor(() => expect(createSupplierAccrual).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      supplierId: supplier.id, expenseTypeId: additional.id, amount: 125,
+    })))
+  })
+
   it('creates supplier accrual from payments workspace', async () => {
     const user = userEvent.setup()
     const statefulFinanceClient = createStatefulFinanceClient()
@@ -27562,8 +27630,7 @@ describe('App', () => {
     const consolidatedTable = within(reportsPanel).getByRole('table', { name: 'Консолидированный отчет' })
     expect(consolidatedTable).toBeInTheDocument()
     await waitFor(() => expect(consolidatedTable).toHaveTextContent('06.2026'))
-    expect(consolidatedTable).toHaveTextContent('Наименование поступления')
-    expect(consolidatedTable).toHaveTextContent('Наименование выплаты')
+    expect(within(consolidatedTable).getByRole('columnheader', { name: 'Услуга' })).toBeInTheDocument()
     expect(consolidatedTable).toHaveTextContent('На начало месяца')
     expect(consolidatedTable).toHaveTextContent('На конец месяца')
     expect(consolidatedTable).toHaveTextContent('Членский взнос')
@@ -27708,6 +27775,8 @@ describe('App', () => {
     expect(within(reportsPanel).getByLabelText('Выбранные поставщики и сотрудники отчёта')).toHaveTextContent('Водоканал')
     const payoutReportTable = within(reportsPanel).getByRole('table', { name: 'Отчет по выплатам' })
     expect(payoutReportTable).toHaveTextContent('Поставщик/сотрудник')
+    expect(within(payoutReportTable).getByRole('columnheader', { name: 'Дата выплаты' })).toBeInTheDocument()
+    expect(within(reportsPanel).getByRole('note')).toHaveTextContent('выплата за предыдущий месяц')
     expect(payoutReportTable).toHaveTextContent('Водоканал')
     expect(within(reportsPanel).getByText('ИТОГО начислений').closest('span')).toHaveTextContent('0.00')
     expect(within(reportsPanel).getByText('ИТОГО выплат').closest('span')).toHaveTextContent('400.00')
@@ -28005,8 +28074,9 @@ describe('App', () => {
     expect(trigger).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    await user.click(trigger)
+    await user.click(within(panel).getByRole('button', { name: 'Свернуть фильтры' }))
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveFocus()
   })
 
   it('restores and saves the resizable garage filter panel and loads the full browse list on focus', async () => {
@@ -28302,10 +28372,12 @@ describe('App', () => {
     await user.click(filter)
     await user.keyboard('{Escape}')
     expect(within(panel).queryByRole('listbox', { name: 'Доступные фонды' })).not.toBeInTheDocument()
+    await user.click(within(panel).getByRole('checkbox', { name: 'Только ручные операции из раздела «Фонды»' }))
+    await waitFor(() => expect(getFundChangeReport).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ manualOnly: true }), expect.any(AbortSignal)))
     await user.click(within(panel).getByRole('button', { name: 'Скачать XLSX' }))
-    await waitFor(() => expect(exportFundChangeReportXlsx).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ fundIds: ['fund-water', 'fund-electricity'] })))
+    await waitFor(() => expect(exportFundChangeReportXlsx).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ fundIds: ['fund-water', 'fund-electricity'], manualOnly: true })))
     await user.click(within(panel).getByRole('button', { name: 'Скачать PDF' }))
-    await waitFor(() => expect(exportFundChangeReportPdf).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ fundIds: ['fund-water', 'fund-electricity'] })))
+    await waitFor(() => expect(exportFundChangeReportPdf).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ fundIds: ['fund-water', 'fund-electricity'], manualOnly: true })))
     await user.click(within(panel).getByRole('button', { name: 'Очистить', exact: true }))
     await waitFor(() => expect(getFundChangeReport).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ fundIds: [], offset: 0 }), expect.any(AbortSignal)))
   })
@@ -28561,6 +28633,7 @@ describe('App', () => {
     expect(incomeReportTable).toHaveTextContent('1 500.00')
     expect(within(incomeReportTable).queryByRole('columnheader', { name: 'Время' })).not.toBeInTheDocument()
     expect(incomeReportTable).toHaveTextContent('Остаток долга после платежа')
+    expect(within(reportsPanel).getByRole('note')).toHaveTextContent('Отрицательный остаток означает переплату.')
     expect(incomeReportTable).toHaveTextContent('500.00')
     expect(incomeReportTable).not.toHaveTextContent('Начисление за июнь')
     const incomeGroupingButton = within(reportsPanel).getByRole('button', { name: 'Показать отдельные платежи' })
@@ -28652,6 +28725,10 @@ describe('App', () => {
     const feeDebtorsTable = within(reportsPanel).getByRole('table', { name: 'Должники по сбору' })
     expect(feeDebtorsTable).toHaveTextContent('12')
     expect(feeDebtorsTable).toHaveTextContent('800.00')
+    await user.click(within(reportsPanel).getByRole('button', { name: 'Назад к отчёту по сборам' }))
+    expect(feeSummaryTable).toBeInTheDocument()
+    expect(showFeeDebtorsButton).toHaveAttribute('aria-expanded', 'false')
+    expect(within(reportsPanel).getByLabelText('Выбранные вариации сборов')).toHaveTextContent('Членский взнос')
 
     await openReportTab(user, reportsPanel, 'Изменение фондов')
     expect(within(reportsPanel).getByText('Отчёт по изменению фондов')).toBeInTheDocument()
@@ -28954,6 +29031,8 @@ describe('App', () => {
       await waitFor(() => expect(getConsolidatedReport.mock.calls.at(-1)?.[1]).toEqual(expect.objectContaining({ monthFrom: expect.stringMatching(/-01-01$/), monthTo: expect.stringMatching(/-12-01$/) })))
       const table = within(panel).getByRole('table', { name: 'Консолидированный отчет' })
       await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(13))
+      expect(within(table).getAllByRole('row')[1]).not.toHaveClass('report-workbook-row--group-start')
+      expect(table.querySelectorAll('.report-workbook-row--group-start')).toHaveLength(11)
       expect(table).toHaveTextContent('2 172.95')
       expect(table).toHaveTextContent('20 650.00')
       await user.click(within(panel).getByRole('button', { name: /Сортировать Месяц/ }))
@@ -31547,6 +31626,7 @@ function createFinanceClient(overrides: Partial<FinanceClient> = {}): FinanceCli
       documentNumber: request.documentNumber ?? null,
       reason: request.reason,
     }),
+    updateStaffSalaryAccrual: async (_token, _staffMemberId, request) => request.amount,
     updateStaffSalaryAdjustment: async (_token, adjustmentId, request) => ({
       id: adjustmentId,
       staffMemberId: request.staffMemberId,

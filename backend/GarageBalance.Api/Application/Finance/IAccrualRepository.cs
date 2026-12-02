@@ -30,7 +30,8 @@ public interface IAccrualRepository
         Guid? garageId = null,
         Guid? incomeTypeId = null,
         Guid? irregularPaymentId = null,
-        Guid? feeCampaignId = null);
+        Guid? feeCampaignId = null,
+        Guid? accrualId = null);
 
     Task<AccrualPageData> GetDueDateReviewPageAsync(int offset, int limit, CancellationToken cancellationToken);
 

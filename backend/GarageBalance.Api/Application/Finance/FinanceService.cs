@@ -157,7 +157,8 @@ public sealed partial class FinanceService(
             request.GarageId,
             request.IncomeTypeId,
             request.IrregularPaymentId,
-            request.FeeCampaignId);
+            request.FeeCampaignId,
+            request.AccrualId);
         return new FinancePagedResult<AccrualDto>(page.Items.Select(ToDto).ToList(), page.TotalCount, normalizedOffset, normalizedLimit);
     }
 
@@ -1879,8 +1880,6 @@ public sealed partial class FinanceService(
             staffPenalties.TryGetValue(staffMember.StaffMemberId, out var penaltyAmount);
             staffOpeningBonuses.TryGetValue(staffMember.StaffMemberId, out var openingBonusAmount);
             staffOpeningPenalties.TryGetValue(staffMember.StaffMemberId, out var openingPenaltyAmount);
-            var staffCreatedMonth = MonthPeriod.Normalize(
-                businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
             var baseAccrualAmount = MoneyMath.RoundMoney(staffMember.BaseAccrualAmount);
             var accrualAmount = MoneyMath.RoundMoney(baseAccrualAmount + bonusAmount - penaltyAmount);
             var expenseAmount = MoneyMath.RoundMoney(staffExpenseAmount);
@@ -3254,8 +3253,8 @@ public sealed partial class FinanceService(
                 return supplierExpenseTypeValidation;
             }
 
-            expenseFundId = GetSupplierExpenseFundId(supplier);
-            expenseFund = GetSupplierExpenseFund(supplier);
+            expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
+            expenseFundId = expenseFund?.Id;
             if (request.ExpenseFundId.HasValue && request.ExpenseFundId != expenseFundId)
             {
                 return FinanceResult<FinancialOperationDto>.Failure(
@@ -3511,8 +3510,88 @@ public sealed partial class FinanceService(
         return FinanceResult<FinancialOperationDto>.Success(await ToDtoAsync(operation, cancellationToken));
     }
 
+    public async Task<FinanceResult<decimal>> UpdateStaffSalaryAccrualAsync(
+        Guid staffMemberId, UpdateStaffSalaryAccrualRequest request, Guid? actorUserId, CancellationToken cancellationToken)
+    {
+        if (payoutMutationPolicy is not null && !(await payoutMutationPolicy.GetAsync(cancellationToken)).EditEnabled)
+        {
+            return FinanceResult<decimal>.Failure("payout_editing_disabled", "Редактирование начислений отключено администратором.");
+        }
+
+        if (ActionCommentRequirementContext.IsRequired && string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_accrual_reason_required", "Укажите основание для изменения оклада.");
+        }
+
+        var staffMember = await staffMemberRepository.FindAsync(staffMemberId, cancellationToken);
+        if (staffMember is null)
+        {
+            return FinanceResult<decimal>.Failure("staff_member_not_found", "Сотрудник не найден.");
+        }
+
+        var month = MonthPeriod.Normalize(request.AccountingMonth);
+        await using var salaryLock = await staffSalaryAdjustmentRepository.AcquireMonthlyLockAsync(staffMemberId, month, cancellationToken);
+        var breakdown = await expenseWorksheetQuery.GetStaffBreakdownAsync(
+            staffMemberId, null, month, month, businessDateProvider.Today, businessDateProvider.TimeZoneId,
+            0, QueryLimits.DefaultPageSize, cancellationToken);
+        if (!breakdown.Items.Any(item => item.EntryKind == "salary"))
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_accrual_not_found", "Оклад за этот месяц ещё не начислен.");
+        }
+
+        var previous = MoneyMath.RoundMoney(breakdown.BaseAccrualTotal);
+        if (previous != MoneyMath.RoundMoney(request.ExpectedAmount))
+        {
+            return FinanceResult<decimal>.Failure("operation_version_conflict", "Сумма оклада уже изменилась. Обновите форму выплат.");
+        }
+
+        var amount = MoneyMath.RoundMoney(request.Amount);
+        if (amount + breakdown.BonusTotal - breakdown.PenaltyTotal < breakdown.ExpenseTotal)
+        {
+            return FinanceResult<decimal>.Failure("staff_salary_adjustment_change_exceeds_available", "Итоговый оклад не может быть меньше проведённых выплат.");
+        }
+        if (amount == previous)
+        {
+            return FinanceResult<decimal>.Success(amount);
+        }
+
+        var salaryOverride = await staffMemberRepository.FindSalaryRatePeriodAsync(staffMemberId, month, cancellationToken, isMonthOverride: true);
+        if (salaryOverride is null)
+        {
+            staffMemberRepository.AddSalaryRatePeriod(new StaffSalaryRatePeriod
+            {
+                StaffMemberId = staffMemberId,
+                EffectiveFrom = month,
+                IsMonthOverride = true,
+                Rate = amount
+            });
+        }
+        else
+        {
+            salaryOverride.Rate = amount;
+        }
+
+        auditEventWriter.Add(new AuditEventWriteRequest(
+            actorUserId, "finance.staff_salary_accrual_updated", "staff_member", staffMemberId.ToString(),
+            Summary: $"Исправлен оклад сотрудника {staffMember.FullName} за {month:MM.yyyy}.",
+            Section: "finance", ActionKind: "update", Reason: NormalizeOptional(request.Reason),
+            OldValues: new Dictionary<string, object?> { ["amount"] = previous },
+            NewValues: new Dictionary<string, object?> { ["amount"] = amount },
+            FieldLabels: FinanceFieldLabels, RelatedAccountingMonth: month.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            RelatedCounterpartyId: staffMemberId.ToString(), RelatedCounterpartyName: staffMember.FullName));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return FinanceResult<decimal>.Success(amount);
+    }
+
     public async Task<FinanceResult<FinancialOperationDto>> CreateStaffPaymentAsync(CreateStaffPaymentRequest request, Guid? actorUserId, CancellationToken cancellationToken)
     {
+        var expensePaymentSource = NormalizeExpensePaymentSource(request.ExpensePaymentSource, ExpensePaymentTypes.WithoutReceipt);
+        if (expensePaymentSource is null)
+        {
+            return FinanceResult<FinancialOperationDto>.Failure("expense_payment_source_invalid", "Выберите кассу или банковский счёт.");
+        }
+
+        var isCash = expensePaymentSource == ExpensePaymentSources.Cash;
         var staffMember = await staffMemberRepository.FindAsync(request.StaffMemberId, cancellationToken);
         if (staffMember is null)
         {
@@ -3536,7 +3615,7 @@ public sealed partial class FinanceService(
             accountingMonth,
             cancellationToken);
         await using var balanceLock = await financeAvailableBalanceQuery.AcquireUpdateLockAsync(
-            FinanceBalanceAccounts.Cash,
+            isCash ? FinanceBalanceAccounts.Cash : FinanceBalanceAccounts.Bank,
             cancellationToken);
 
         var duplicate = await HasDocumentDuplicateAsync(FinancialOperationKinds.Expense, request.DocumentNumber, request.OperationDate, cancellationToken);
@@ -3555,12 +3634,14 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("staff_payment_amount_exceeds_available", $"Сумма выплаты превышает доступный остаток по сотруднику {MoneyFormatting.Format(availableAmount)}.");
         }
 
-        var availableCashAmount = await CalculateAvailableCashAmountAsync(cancellationToken);
-        if (amount > availableCashAmount)
+        var availableBalance = isCash
+            ? await CalculateAvailableCashAmountAsync(cancellationToken)
+            : await CalculateAvailableBankAmountAsync(cancellationToken);
+        if (amount > availableBalance)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
-                "cash_amount_insufficient",
-                $"Сумма выплаты превышает доступный остаток в кассе {MoneyFormatting.Format(availableCashAmount)}.");
+                isCash ? "cash_amount_insufficient" : "bank_amount_insufficient",
+                $"Сумма выплаты превышает доступный остаток {(isCash ? "в кассе" : "на банковском счёте")} {MoneyFormatting.Format(availableBalance)}.");
         }
 
         var operation = new FinancialOperation
@@ -3575,7 +3656,7 @@ public sealed partial class FinanceService(
             StaffMember = staffMember,
             ExpenseTypeId = salaryExpenseType.Id,
             ExpenseType = salaryExpenseType,
-            ExpensePaymentSource = ExpensePaymentSources.Cash
+            ExpensePaymentSource = expensePaymentSource
         };
 
         financialOperationRepository.Add(operation);
@@ -3613,6 +3694,13 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("operation_version_conflict", "Выплата уже изменена другим пользователем. Обновите данные и повторите действие.");
         }
 
+        var expensePaymentSource = NormalizeExpensePaymentSource(request.ExpensePaymentSource ?? operation.ExpensePaymentSource, ExpensePaymentTypes.WithoutReceipt);
+        if (expensePaymentSource is null)
+        {
+            return FinanceResult<FinancialOperationDto>.Failure("expense_payment_source_invalid", "Выберите кассу или банковский счёт.");
+        }
+
+        var isCash = expensePaymentSource == ExpensePaymentSources.Cash;
         var staffMember = await staffMemberRepository.FindAsync(request.StaffMemberId, cancellationToken);
         if (staffMember is null)
         {
@@ -3634,7 +3722,7 @@ public sealed partial class FinanceService(
             [(operation.StaffMemberId.Value, operation.AccountingMonth), (staffMember.Id, accountingMonth)],
             cancellationToken);
         await using var balanceLock = await financeAvailableBalanceQuery.AcquireUpdateLockAsync(
-            FinanceBalanceAccounts.Cash,
+            FinanceBalanceAccounts.Cash | FinanceBalanceAccounts.Bank,
             cancellationToken);
 
         if (await HasDocumentDuplicateAsync(
@@ -3661,12 +3749,18 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("staff_payment_amount_exceeds_available", $"Сумма выплаты превышает доступный остаток по сотруднику {MoneyFormatting.Format(availableAmount)}.");
         }
 
-        var availableCashAmount = MoneyMath.RoundMoney(await CalculateAvailableCashAmountAsync(cancellationToken) + operation.Amount);
-        if (amount > availableCashAmount)
+        var availableBalance = isCash
+            ? await CalculateAvailableCashAmountAsync(cancellationToken)
+            : await CalculateAvailableBankAmountAsync(cancellationToken);
+        if (isCash == IsCashExpense(operation))
+        {
+            availableBalance = MoneyMath.RoundMoney(availableBalance + operation.Amount);
+        }
+        if (amount > availableBalance)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
-                "cash_amount_insufficient",
-                $"Сумма выплаты превышает доступный остаток в кассе {MoneyFormatting.Format(availableCashAmount)}.");
+                isCash ? "cash_amount_insufficient" : "bank_amount_insufficient",
+                $"Сумма выплаты превышает доступный остаток {(isCash ? "в кассе" : "на банковском счёте")} {MoneyFormatting.Format(availableBalance)}.");
         }
 
         var previousSnapshot = FormatStaffPaymentSnapshot(operation);
@@ -3677,7 +3771,8 @@ public sealed partial class FinanceService(
             ["amount"] = operation.Amount,
             ["documentNumber"] = operation.DocumentNumber,
             ["comment"] = operation.Comment,
-            ["staffMember"] = operation.StaffMember?.FullName
+            ["staffMember"] = operation.StaffMember?.FullName,
+            ["expensePaymentSource"] = IsCashExpense(operation) ? ExpensePaymentSources.Cash : ExpensePaymentSources.Bank
         };
         operation.OperationDate = request.OperationDate;
         operation.AccountingMonth = accountingMonth;
@@ -3688,7 +3783,7 @@ public sealed partial class FinanceService(
         operation.StaffMember = staffMember;
         operation.ExpenseTypeId = salaryExpenseType.Id;
         operation.ExpenseType = salaryExpenseType;
-        operation.ExpensePaymentSource = ExpensePaymentSources.Cash;
+        operation.ExpensePaymentSource = expensePaymentSource;
         operation.UpdatedAtUtc = DateTimeOffset.UtcNow;
         var newValues = new Dictionary<string, object?>
         {
@@ -3697,7 +3792,8 @@ public sealed partial class FinanceService(
             ["amount"] = operation.Amount,
             ["documentNumber"] = operation.DocumentNumber,
             ["comment"] = operation.Comment,
-            ["staffMember"] = staffMember.FullName
+            ["staffMember"] = staffMember.FullName,
+            ["expensePaymentSource"] = expensePaymentSource
         };
         AddAudit(
             actorUserId,
@@ -3740,12 +3836,6 @@ public sealed partial class FinanceService(
         }
 
         var accountingMonth = MonthPeriod.Normalize(request.AccountingMonth);
-        var staffCreatedMonth = MonthPeriod.Normalize(
-            businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
-        if (accountingMonth < staffCreatedMonth)
-        {
-            return FinanceResult<StaffSalaryAdjustmentDto>.Failure("staff_salary_adjustment_month_invalid", "Нельзя выписать премию или штраф за месяц до начала работы сотрудника.");
-        }
         var salaryRate = await GetStaffSalaryRateAsync(staffMember, accountingMonth, cancellationToken);
         if (!salaryRate.HasValue)
         {
@@ -4316,8 +4406,8 @@ public sealed partial class FinanceService(
 
         var isCashExpense = expensePaymentSource == ExpensePaymentSources.Cash;
         var allowNegativeFundBalance = !isCashExpense && request.ConfirmNegativeFundBalance;
-        var configuredExpenseFundId = GetSupplierExpenseFundId(supplier);
-        var configuredExpenseFund = GetSupplierExpenseFund(supplier);
+        var configuredExpenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
+        var configuredExpenseFundId = configuredExpenseFund?.Id;
         var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLinkForPayment(supplier, expenseType);
         if (supplierExpenseTypeValidation is not null)
         {
@@ -5449,7 +5539,7 @@ public sealed partial class FinanceService(
         {
             return supplierExpenseTypeValidation;
         }
-        var expenseFund = GetSupplierExpenseFund(supplier)!;
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id)!;
 
         var month = MonthPeriod.Normalize(request.AccountingMonth);
         var documentNumber = NormalizeOptional(request.DocumentNumber);
@@ -5505,17 +5595,24 @@ public sealed partial class FinanceService(
             return FinanceResult<SupplierAccrualDto>.Failure("supplier_not_found", "Поставщик для начисления не найден.");
         }
 
-        var expenseType = await expenseTypeRepository.FindActiveAsync(request.ExpenseTypeId, cancellationToken);
+        var keepsOriginalService = accrual.SupplierId == request.SupplierId && accrual.ExpenseTypeId == request.ExpenseTypeId;
+        var expenseType = keepsOriginalService
+            ? accrual.ExpenseType
+            : await expenseTypeRepository.FindActiveAsync(request.ExpenseTypeId, cancellationToken);
         if (expenseType is null)
         {
             return FinanceResult<SupplierAccrualDto>.Failure("expense_type_not_found", "Вид начисления поставщику не найден.");
         }
-        var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLink(supplier, expenseType);
-        if (supplierExpenseTypeValidation is not null)
+        var expenseFund = accrual.ExpenseFund;
+        if (!keepsOriginalService)
         {
-            return supplierExpenseTypeValidation;
+            var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLink(supplier, expenseType);
+            if (supplierExpenseTypeValidation is not null)
+            {
+                return supplierExpenseTypeValidation;
+            }
+            expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         }
-        var expenseFund = GetSupplierExpenseFund(supplier)!;
 
         var month = MonthPeriod.Normalize(request.AccountingMonth);
         var documentNumber = NormalizeOptional(request.DocumentNumber);
@@ -5548,7 +5645,7 @@ public sealed partial class FinanceService(
         {
             ["supplier"] = supplier.Name,
             ["expenseType"] = expenseType.Name,
-            ["expenseFund"] = expenseFund.Name,
+            ["expenseFund"] = expenseFund?.Name,
             ["accountingMonth"] = month,
             ["amount"] = amount,
             ["source"] = source,
@@ -5560,7 +5657,7 @@ public sealed partial class FinanceService(
         accrual.Supplier = supplier;
         accrual.ExpenseTypeId = expenseType.Id;
         accrual.ExpenseType = expenseType;
-        accrual.ExpenseFundId = expenseFund.Id;
+        accrual.ExpenseFundId = expenseFund?.Id;
         accrual.ExpenseFund = expenseFund;
         accrual.AccountingMonth = month;
         accrual.Amount = amount;
@@ -9522,13 +9619,11 @@ public sealed partial class FinanceService(
         CancellationToken cancellationToken)
     {
         var normalizedMonth = MonthPeriod.Normalize(accountingMonth);
-        if (normalizedMonth < MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc)))
-        {
-            return null;
-        }
-
+        var createdMonth = MonthPeriod.Normalize(businessDateProvider.ToBusinessDate(staffMember.CreatedAtUtc));
         var salaryState = await staffMemberRepository.GetSalaryStateAsync(staffMember.Id, normalizedMonth, cancellationToken);
-        if (salaryState is null || (salaryState.HasEmploymentHistory && !salaryState.IsEmployed))
+        if (salaryState is null ||
+            (normalizedMonth < createdMonth && (!salaryState.HasApplicableRate || !salaryState.IsEmployed)) ||
+            (salaryState.HasEmploymentHistory && !salaryState.IsEmployed))
         {
             return null;
         }
@@ -9919,6 +10014,11 @@ public sealed partial class FinanceService(
 
     private static FinanceResult<SupplierAccrualDto>? ValidateSupplierExpenseTypeLink(Supplier supplier, ExpenseType expenseType)
     {
+        if (FindActiveAdditionalSupplierService(supplier, expenseType.Id) is not null)
+        {
+            return null;
+        }
+
         if (supplier.SupplierService is null || supplier.SupplierService.IsArchived)
         {
             return FinanceResult<SupplierAccrualDto>.Failure(
@@ -9940,7 +10040,7 @@ public sealed partial class FinanceService(
                 $"Поставщику «{supplier.Name}» можно начислять только услугу «{supplier.SupplierService.Name}».");
         }
 
-        var expenseFund = GetSupplierExpenseFund(supplier);
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         if (expenseFund is null || expenseFund.IsArchived)
         {
             return FinanceResult<SupplierAccrualDto>.Failure(
@@ -9953,6 +10053,11 @@ public sealed partial class FinanceService(
 
     private static FinanceResult<FinancialOperationDto>? ValidateSupplierExpenseTypeLinkForPayment(Supplier supplier, ExpenseType expenseType)
     {
+        if (FindActiveAdditionalSupplierService(supplier, expenseType.Id) is not null)
+        {
+            return null;
+        }
+
         if (supplier.SupplierService is null || supplier.SupplierService.IsArchived)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
@@ -9974,7 +10079,7 @@ public sealed partial class FinanceService(
                 $"Поставщику «{supplier.Name}» можно провести выплату только по услуге «{supplier.SupplierService.Name}».");
         }
 
-        var expenseFund = GetSupplierExpenseFund(supplier);
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         if (expenseFund is null || expenseFund.IsArchived)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
@@ -10223,9 +10328,13 @@ public sealed partial class FinanceService(
         return true;
     }
 
-    private static Guid? GetSupplierExpenseFundId(Supplier supplier) => supplier.ExpenseFundId;
+    private static SupplierServiceAssignment? FindActiveAdditionalSupplierService(Supplier supplier, Guid expenseTypeId) =>
+        supplier.AdditionalServices.FirstOrDefault(item =>
+            item.ExpenseTypeId == expenseTypeId && !item.IsArchived && !item.SupplierService.IsArchived &&
+            !item.ExpenseType.IsArchived && !item.ExpenseFund.IsArchived);
 
-    private static Fund? GetSupplierExpenseFund(Supplier supplier) => supplier.ExpenseFund;
+    private static Fund? GetSupplierExpenseFund(Supplier supplier, Guid expenseTypeId) =>
+        supplier.ExpenseTypeId == expenseTypeId ? supplier.ExpenseFund : FindActiveAdditionalSupplierService(supplier, expenseTypeId)?.ExpenseFund;
 
     private static string? NormalizeExpensePaymentType(string? value)
     {

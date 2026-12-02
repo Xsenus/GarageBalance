@@ -724,7 +724,7 @@ public sealed class BackendLayeringTests
 
         Assert.Contains("IFeeReportQuery feeReportQuery", service, StringComparison.Ordinal);
         Assert.Contains("feeReportQuery.GetActiveCampaignsAsync", service, StringComparison.Ordinal);
-        Assert.Contains("feeReportQuery.GetActiveIncomeTypesAsync", service, StringComparison.Ordinal);
+        Assert.DoesNotContain("feeReportQuery.GetActiveIncomeTypesAsync", service, StringComparison.Ordinal);
         Assert.Contains("feeReportQuery.GetFeeReportPageAsync", service, StringComparison.Ordinal);
         Assert.Contains("BuildFeeGoal", service, StringComparison.Ordinal);
         Assert.Contains("row.Debt", service, StringComparison.Ordinal);
