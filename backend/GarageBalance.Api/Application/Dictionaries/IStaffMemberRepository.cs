@@ -9,7 +9,7 @@ public interface IStaffMemberRepository
     Task<StaffMember?> FindActiveAsync(Guid id, CancellationToken cancellationToken);
     Task<StaffMember?> FindAsync(Guid id, CancellationToken cancellationToken);
     Task<StaffMember?> FindArchivedAsync(Guid id, CancellationToken cancellationToken);
-    Task<StaffSalaryRatePeriod?> FindSalaryRatePeriodAsync(Guid staffMemberId, DateOnly effectiveFrom, CancellationToken cancellationToken);
+    Task<StaffSalaryRatePeriod?> FindSalaryRatePeriodAsync(Guid staffMemberId, DateOnly effectiveFrom, CancellationToken cancellationToken, bool isMonthOverride = false);
     Task<StaffEmploymentPeriod?> FindOpenEmploymentPeriodAsync(Guid staffMemberId, CancellationToken cancellationToken);
     Task<StaffEmploymentPeriod?> FindLatestEmploymentPeriodAsync(Guid staffMemberId, CancellationToken cancellationToken);
     Task<StaffSalaryStateData?> GetSalaryStateAsync(Guid staffMemberId, DateOnly accountingMonth, CancellationToken cancellationToken);

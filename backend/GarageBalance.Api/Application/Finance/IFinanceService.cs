@@ -79,6 +79,8 @@ public interface IFinanceService
 
     Task<FinanceResult<FinancialOperationDto>> CreateExpenseAsync(CreateExpenseOperationRequest request, Guid? actorUserId, CancellationToken cancellationToken);
 
+    Task<FinanceResult<decimal>> UpdateStaffSalaryAccrualAsync(Guid staffMemberId, UpdateStaffSalaryAccrualRequest request, Guid? actorUserId, CancellationToken cancellationToken);
+
     Task<FinanceResult<FinancialOperationDto>> CreateStaffPaymentAsync(CreateStaffPaymentRequest request, Guid? actorUserId, CancellationToken cancellationToken);
 
     Task<FinanceResult<FinancialOperationDto>> UpdateStaffPaymentAsync(Guid operationId, UpdateStaffPaymentRequest request, Guid? actorUserId, CancellationToken cancellationToken);
