@@ -1165,7 +1165,8 @@ public sealed class BackendPerformanceGuardTests
         Assert.True(
             CountOccurrences(source, "group.Count()") >= 3,
             "Consolidated monthly row counts must be aggregated before materialization.");
-        Assert.Contains("new { operation.AccountingMonth, operation.OperationKind }", source, StringComparison.Ordinal);
+        Assert.Contains("new { operation.OperationDate, operation.OperationKind }", source, StringComparison.Ordinal);
+        Assert.Contains("date_trunc('month', \"OperationDate\"::timestamp)::date", source, StringComparison.Ordinal);
         Assert.Contains("operation.OperationKind == FinancialOperationKinds.Income", source, StringComparison.Ordinal);
         Assert.Contains("operation.OperationKind == FinancialOperationKinds.Expense", source, StringComparison.Ordinal);
         Assert.Contains("incomeBreakdownQuery", source, StringComparison.Ordinal);

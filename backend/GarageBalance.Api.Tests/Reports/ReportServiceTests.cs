@@ -82,7 +82,7 @@ public sealed class ReportServiceTests
             {
                 OperationKind = FinancialOperationKinds.Income,
                 OperationDate = new DateOnly(2026, 6, 10),
-                AccountingMonth = june,
+                AccountingMonth = june.AddMonths(-1),
                 Amount = 700m,
                 Garage = fixtures.FirstGarage,
                 IncomeType = fixtures.IncomeType
@@ -120,7 +120,7 @@ public sealed class ReportServiceTests
             {
                 OperationKind = FinancialOperationKinds.Expense,
                 OperationDate = new DateOnly(2026, 7, 20),
-                AccountingMonth = july,
+                AccountingMonth = june,
                 Amount = 80m,
                 Supplier = fixtures.Supplier,
                 ExpenseType = fixtures.ExpenseType,

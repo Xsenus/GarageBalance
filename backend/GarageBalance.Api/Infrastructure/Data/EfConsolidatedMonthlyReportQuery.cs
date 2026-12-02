@@ -54,8 +54,9 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             return await GetPostgresDataAsync(periodFrom, periodTo, sort, offset, limit, cancellationToken);
         }
 
+        var periodEndExclusive = periodTo.AddMonths(1);
         var operations = dbContext.FinancialOperations.AsNoTracking()
-            .Where(operation => !operation.IsCanceled && operation.AccountingMonth >= periodFrom && operation.AccountingMonth <= periodTo);
+            .Where(operation => !operation.IsCanceled && operation.OperationDate >= periodFrom && operation.OperationDate < periodEndExclusive);
         var accruals = dbContext.Accruals.AsNoTracking()
             .Where(accrual => !accrual.IsCanceled && accrual.AccountingMonth >= periodFrom && accrual.AccountingMonth <= periodTo);
         var meterReadings = dbContext.MeterReadings.AsNoTracking()
@@ -65,11 +66,11 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             .Where(operation =>
                 operation.OperationKind == FinancialOperationKinds.Income ||
                 operation.OperationKind == FinancialOperationKinds.Expense)
-            .GroupBy(operation => new { operation.AccountingMonth, operation.OperationKind })
+            .GroupBy(operation => new { operation.OperationDate, operation.OperationKind })
             .Select(group => new
             {
                 Category = OperationMonthlyCategory,
-                Month = (DateOnly?)group.Key.AccountingMonth,
+                Month = (DateOnly?)group.Key.OperationDate,
                 Kind = (string?)group.Key.OperationKind,
                 TypeId = (Guid?)null,
                 Name = (string?)null,
@@ -117,14 +118,14 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             .Where(operation => operation.OperationKind == FinancialOperationKinds.Income)
             .GroupBy(operation => new
             {
-                operation.AccountingMonth,
+                operation.OperationDate,
                 operation.IncomeTypeId,
                 Name = operation.IncomeType == null ? "Без вида поступления" : operation.IncomeType.Name
             })
             .Select(group => new
             {
                 Category = IncomeBreakdownCategory,
-                Month = (DateOnly?)group.Key.AccountingMonth,
+                Month = (DateOnly?)group.Key.OperationDate,
                 Kind = (string?)null,
                 TypeId = group.Key.IncomeTypeId,
                 Name = (string?)group.Key.Name,
@@ -135,14 +136,14 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             .Where(operation => operation.OperationKind == FinancialOperationKinds.Expense)
             .GroupBy(operation => new
             {
-                operation.AccountingMonth,
+                operation.OperationDate,
                 operation.ExpenseTypeId,
                 Name = operation.ExpenseType == null ? "Без вида выплаты" : operation.ExpenseType.Name
             })
             .Select(group => new
             {
                 Category = ExpenseBreakdownCategory,
-                Month = (DateOnly?)group.Key.AccountingMonth,
+                Month = (DateOnly?)group.Key.OperationDate,
                 Kind = (string?)null,
                 TypeId = group.Key.ExpenseTypeId,
                 Name = (string?)group.Key.Name,
@@ -159,25 +160,29 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             .ToListAsync(cancellationToken);
         var incomeByMonth = rows
             .Where(row => row.Category == OperationMonthlyCategory && row.Kind == FinancialOperationKinds.Income)
-            .OrderBy(row => row.Month)
-            .Select(row => new AmountCountByMonth(row.Month!.Value, row.Amount, row.Count))
+            .GroupBy(row => MonthPeriod.Normalize(row.Month!.Value))
+            .OrderBy(group => group.Key)
+            .Select(group => new AmountCountByMonth(group.Key, group.Sum(row => row.Amount), group.Sum(row => row.Count)))
             .ToList();
         var expenseByMonth = rows
             .Where(row => row.Category == OperationMonthlyCategory && row.Kind == FinancialOperationKinds.Expense)
-            .OrderBy(row => row.Month)
-            .Select(row => new AmountCountByMonth(row.Month!.Value, row.Amount, row.Count))
+            .GroupBy(row => MonthPeriod.Normalize(row.Month!.Value))
+            .OrderBy(group => group.Key)
+            .Select(group => new AmountCountByMonth(group.Key, group.Sum(row => row.Amount), group.Sum(row => row.Count)))
             .ToList();
         var incomeBreakdownByMonth = rows
             .Where(row => row.Category == IncomeBreakdownCategory)
-            .OrderBy(row => row.Month)
-            .ThenBy(row => row.Name)
-            .Select(row => new MonthlyNamedAmountTotal(row.Month!.Value, row.TypeId, row.Name!, row.Amount))
+            .GroupBy(row => new { Month = MonthPeriod.Normalize(row.Month!.Value), row.TypeId, row.Name })
+            .OrderBy(group => group.Key.Month)
+            .ThenBy(group => group.Key.Name)
+            .Select(group => new MonthlyNamedAmountTotal(group.Key.Month, group.Key.TypeId, group.Key.Name!, group.Sum(row => row.Amount)))
             .ToList();
         var expenseBreakdownByMonth = rows
             .Where(row => row.Category == ExpenseBreakdownCategory)
-            .OrderBy(row => row.Month)
-            .ThenBy(row => row.Name)
-            .Select(row => new MonthlyNamedAmountTotal(row.Month!.Value, row.TypeId, row.Name!, row.Amount))
+            .GroupBy(row => new { Month = MonthPeriod.Normalize(row.Month!.Value), row.TypeId, row.Name })
+            .OrderBy(group => group.Key.Month)
+            .ThenBy(group => group.Key.Name)
+            .Select(group => new MonthlyNamedAmountTotal(group.Key.Month, group.Key.TypeId, group.Key.Name!, group.Sum(row => row.Amount)))
             .ToList();
         var incomeBreakdown = incomeBreakdownByMonth
             .GroupBy(row => new { row.TypeId, row.Name })
@@ -254,11 +259,12 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
         var limitClause = limit is > 0 ? "LIMIT @limit" : string.Empty;
         var sql = $$"""
             WITH operations AS MATERIALIZED (
-                SELECT "AccountingMonth", "OperationKind", "IncomeTypeId", "ExpenseTypeId", "Amount"
+                SELECT date_trunc('month', "OperationDate"::timestamp)::date AS "AccountingMonth",
+                       "OperationKind", "IncomeTypeId", "ExpenseTypeId", "Amount"
                 FROM financial_operations
                 WHERE "IsCanceled" = FALSE
-                  AND "AccountingMonth" >= @period_from::date
-                  AND "AccountingMonth" <= @period_to::date
+                  AND "OperationDate" >= @period_from::date
+                  AND "OperationDate" < @period_end_exclusive::date
                   AND "OperationKind" IN ('income', 'expense')
             ), accrual_source AS MATERIALIZED (
                 SELECT "AccountingMonth", "Amount"
