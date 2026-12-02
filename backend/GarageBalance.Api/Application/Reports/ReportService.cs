@@ -583,7 +583,7 @@ public sealed class ReportService(
 
         var offset = Math.Max(request.Offset ?? 0, 0);
         int? limit = request.Limit is > 0 ? NormalizeReportLimit(request.Limit.Value) : null;
-        var data = await fundChangeReportQuery.GetFundChangesAsync(dateFrom, dateTo, request.Search, offset, limit, sort, cancellationToken, request.FundIds);
+        var data = await fundChangeReportQuery.GetFundChangesAsync(dateFrom, dateTo, request.Search, offset, limit, sort, cancellationToken, request.FundIds, request.ManualOnly);
         var rows = data.Rows
             .Select(row => new FundChangeReportRowDto(
                 row.Id,
@@ -614,6 +614,7 @@ public sealed class ReportService(
             {
                 ["reportType"] = "fund_changes",
                 ["fundIds"] = request.FundIds,
+                ["manualOnly"] = request.ManualOnly,
                 ["visibleRowCount"] = report.Rows.Count,
                 ["depositTotal"] = report.DepositTotal,
                 ["withdrawalTotal"] = report.WithdrawalTotal,

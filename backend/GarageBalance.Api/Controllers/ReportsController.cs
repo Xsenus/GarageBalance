@@ -297,10 +297,11 @@ public sealed class ReportsController(IReportService reportService) : Controller
         CancellationToken cancellationToken,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortDirection = null,
-        [FromQuery] Guid[]? fundIds = null)
+        [FromQuery] Guid[]? fundIds = null,
+        [FromQuery] bool manualOnly = false)
     {
         var result = await reportService.GetFundChangeReportAsync(
-            new FundChangeReportRequest(dateFrom, dateTo, search, limit, offset, GetActorUserId(), sortBy, sortDirection, fundIds),
+            new FundChangeReportRequest(dateFrom, dateTo, search, limit, offset, GetActorUserId(), sortBy, sortDirection, fundIds, manualOnly),
             cancellationToken);
 
         return result.Succeeded
@@ -318,10 +319,11 @@ public sealed class ReportsController(IReportService reportService) : Controller
         CancellationToken cancellationToken,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortDirection = null,
-        [FromQuery] Guid[]? fundIds = null)
+        [FromQuery] Guid[]? fundIds = null,
+        [FromQuery] bool manualOnly = false)
     {
         var result = await reportService.ExportFundChangeReportXlsxAsync(
-            new FundChangeReportRequest(dateFrom, dateTo, search, ActorUserId: GetActorUserId(), SortBy: sortBy, SortDirection: sortDirection, FundIds: fundIds),
+            new FundChangeReportRequest(dateFrom, dateTo, search, ActorUserId: GetActorUserId(), SortBy: sortBy, SortDirection: sortDirection, FundIds: fundIds, ManualOnly: manualOnly),
             cancellationToken);
 
         return result.Succeeded
@@ -339,10 +341,11 @@ public sealed class ReportsController(IReportService reportService) : Controller
         CancellationToken cancellationToken,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortDirection = null,
-        [FromQuery] Guid[]? fundIds = null)
+        [FromQuery] Guid[]? fundIds = null,
+        [FromQuery] bool manualOnly = false)
     {
         var result = await reportService.ExportFundChangeReportPdfAsync(
-            new FundChangeReportRequest(dateFrom, dateTo, search, ActorUserId: GetActorUserId(), SortBy: sortBy, SortDirection: sortDirection, FundIds: fundIds),
+            new FundChangeReportRequest(dateFrom, dateTo, search, ActorUserId: GetActorUserId(), SortBy: sortBy, SortDirection: sortDirection, FundIds: fundIds, ManualOnly: manualOnly),
             cancellationToken);
 
         return result.Succeeded

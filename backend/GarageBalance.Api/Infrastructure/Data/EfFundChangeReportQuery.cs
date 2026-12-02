@@ -24,16 +24,27 @@ public sealed class EfFundChangeReportQuery(GarageBalanceDbContext dbContext) : 
         int? limit,
         ReportSort sort,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? fundIds = null)
+        IReadOnlyCollection<Guid>? fundIds = null,
+        bool manualOnly = false)
     {
         var fromUtc = new DateTimeOffset(dateFrom.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var toExclusiveUtc = new DateTimeOffset(dateTo.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         if (dbContext.Database.IsNpgsql())
         {
-            return await GetPostgresFundChangesAsync(fromUtc, toExclusiveUtc, search, offset, limit, sort, cancellationToken, fundIds);
+            return await GetPostgresFundChangesAsync(fromUtc, toExclusiveUtc, search, offset, limit, sort, cancellationToken, fundIds, manualOnly);
         }
 
-        var query = dbContext.FundOperations.AsNoTracking()
+        var source = dbContext.FundOperations.AsNoTracking();
+        if (manualOnly)
+        {
+            source = source.Where(operation => operation.SourceFinancialOperationId == null &&
+                dbContext.AuditEvents.Any(audit =>
+                    audit.EntityType == "fund_operation" &&
+                    audit.EntityId == operation.Id.ToString().ToLower() &&
+                    (audit.Action == "fund.operation_deposited" || audit.Action == "fund.operation_withdrawn")));
+        }
+
+        var query = source
             .Where(operation =>
                 !operation.IsCanceled &&
                 operation.CreatedAtUtc >= fromUtc &&
@@ -50,7 +61,7 @@ public sealed class EfFundChangeReportQuery(GarageBalanceDbContext dbContext) : 
         decimal withdrawalTotal;
         if (IsSqliteProvider())
         {
-            var filtered = (await ProjectRows(dbContext.FundOperations.AsNoTracking()).ToListAsync(cancellationToken))
+            var filtered = (await ProjectRows(source).ToListAsync(cancellationToken))
                 .Where(row =>
                     !row.IsCanceled &&
                     row.CreatedAtUtc >= fromUtc &&
@@ -120,7 +131,8 @@ public sealed class EfFundChangeReportQuery(GarageBalanceDbContext dbContext) : 
         int? limit,
         ReportSort sort,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<Guid>? fundIds = null)
+        IReadOnlyCollection<Guid>? fundIds = null,
+        bool manualOnly = false)
     {
         const int PageCategory = 1;
         const int TotalsCategory = 2;
@@ -136,6 +148,17 @@ public sealed class EfFundChangeReportQuery(GarageBalanceDbContext dbContext) : 
             _ => "created_at_utc"
         };
         var fundClause = fundIds is { Count: > 0 } ? "AND operation.\"FundId\" = ANY(@fund_ids)" : string.Empty;
+        var manualClause = manualOnly
+            ? """
+              AND operation."SourceFinancialOperationId" IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM audit_events audit
+                  WHERE audit."EntityType" = 'fund_operation'
+                    AND audit."EntityId" = operation."Id"::text
+                    AND audit."Action" IN ('fund.operation_deposited', 'fund.operation_withdrawn')
+              )
+              """
+            : string.Empty;
         var direction = sort.Descending ? "DESC" : "ASC";
         var searchClause = string.IsNullOrWhiteSpace(search)
             ? string.Empty
@@ -171,6 +194,7 @@ public sealed class EfFundChangeReportQuery(GarageBalanceDbContext dbContext) : 
                   AND operation."CreatedAtUtc" < @to_exclusive_utc
                   {{searchClause}}
                   {{fundClause}}
+                  {{manualClause}}
             ), page_rows AS (
                 SELECT filtered_rows.*,
                        ROW_NUMBER() OVER (ORDER BY {{sortColumn}} {{direction}}, id DESC)::int AS row_order

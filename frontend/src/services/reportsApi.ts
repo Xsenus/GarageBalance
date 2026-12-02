@@ -382,16 +382,16 @@ export type ReportClient = {
   ): Promise<ExpenseReportDto>
   getFundChangeReport(
     accessToken: string,
-    params?: DatedOperationReportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportQuery & { fundIds?: string[]; manualOnly?: boolean },
     signal?: AbortSignal,
   ): Promise<FundChangeReportDto>
   exportFundChangeReportXlsx(
     accessToken: string,
-    params?: DatedOperationReportExportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportExportQuery & { fundIds?: string[]; manualOnly?: boolean },
   ): Promise<Blob>
   exportFundChangeReportPdf(
     accessToken: string,
-    params?: DatedOperationReportExportQuery & { fundIds?: string[] },
+    params?: DatedOperationReportExportQuery & { fundIds?: string[]; manualOnly?: boolean },
   ): Promise<Blob>
   getCashPaymentReport(
     accessToken: string,
@@ -541,8 +541,8 @@ function buildExpenseReportQuery(params: Parameters<ReportClient['getExpenseRepo
   return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'rowMode', 'limit', 'offset', 'supplierIds', 'staffMemberIds', 'expenseTypeIds'])
 }
 
-function buildDatedOperationReportQuery(params: DatedOperationReportQuery & { fundIds?: string[] } = {}) {
-  return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'offset', 'limit', 'fundIds'])
+function buildDatedOperationReportQuery(params: DatedOperationReportQuery & { fundIds?: string[]; manualOnly?: boolean } = {}) {
+  return buildReportQuery(params, ['dateFrom', 'dateTo', 'search', 'offset', 'limit', 'fundIds', 'manualOnly'])
 }
 
 function buildFeeReportQuery(params: Parameters<ReportClient['getFeeReport']>[1] = {}) {
