@@ -15556,6 +15556,16 @@ describe('App', () => {
     expect(await within(augustTable).findByRole('button', { name: 'Оплатить Водоснабжение' })).toBeInTheDocument()
     expect(within(augustTable).getAllByRole('columnheader')).toHaveLength(8)
     expect(getExpenseWorksheet).toHaveBeenCalledWith('token', { accountingMonth: '2026-08-01' }, expect.any(AbortSignal))
+
+    await user.clear(monthInput)
+    await user.type(monthInput, '06.2026')
+    const rangeTable = await within(prototype).findByRole('table', { name: 'Форма выплат за 06.2026 — 08.2026' })
+    expect(within(rangeTable).getAllByRole('columnheader')).toHaveLength(7)
+    const quickPayment = await within(rangeTable).findByRole('button', { name: 'Оплатить Водоснабжение' })
+    await user.click(quickPayment)
+    const dialog = await screen.findByRole('dialog', { name: 'Добавить выплату' })
+    expect(within(dialog).getByLabelText('Месяц выплаты')).toHaveValue('08.2026')
+    expect(getExpenseWorksheet.mock.calls.at(-1)?.[1]).toEqual({ accountingMonth: '2026-08-01' })
   })
 
   it('loads expense worksheet from finance backend and allows payment when the service difference is negative', async () => {
