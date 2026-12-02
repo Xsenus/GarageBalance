@@ -27708,6 +27708,8 @@ describe('App', () => {
     expect(within(reportsPanel).getByLabelText('Выбранные поставщики и сотрудники отчёта')).toHaveTextContent('Водоканал')
     const payoutReportTable = within(reportsPanel).getByRole('table', { name: 'Отчет по выплатам' })
     expect(payoutReportTable).toHaveTextContent('Поставщик/сотрудник')
+    expect(within(payoutReportTable).getByRole('columnheader', { name: 'Дата выплаты' })).toBeInTheDocument()
+    expect(within(reportsPanel).getByRole('note')).toHaveTextContent('выплата за предыдущий месяц')
     expect(payoutReportTable).toHaveTextContent('Водоканал')
     expect(within(reportsPanel).getByText('ИТОГО начислений').closest('span')).toHaveTextContent('0.00')
     expect(within(reportsPanel).getByText('ИТОГО выплат').closest('span')).toHaveTextContent('400.00')
