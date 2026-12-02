@@ -5473,7 +5473,8 @@ function PaymentsPrototypePanel({
     const editedItem = supplierAccrualDialogPreset?.item
     const editedRow = supplierAccrualDialogPreset?.row
     const keepsOriginalService = editedItem && editedRow?.supplierId === request.supplierId && editedRow.expenseTypeId === request.expenseTypeId
-    if (!keepsOriginalService && !expenseTypes.some((item) => item.id === request.expenseTypeId && !item.isArchived)) {
+    const expenseType = expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
+    if (!keepsOriginalService && !expenseType) {
       return 'Для выбранного поставщика не настроена услуга начисления.'
     }
 
@@ -5502,14 +5503,14 @@ function PaymentsPrototypePanel({
     }
 
     const supplierRowName = supplier.name
-    const expenseTypeRowName = expenseType.name
+    const expenseTypeRowName = expenseType?.name ?? accrual.expenseTypeName
     const newSupplierRow: PaymentPrototypeRow = {
       rowKind: 'supplier',
       supplierId: accrual.supplierId,
       expenseTypeId: accrual.expenseTypeId,
       item: expenseTypeRowName,
       counterparty: supplierRowName,
-      expenseFundName: supplier.expenseFundName,
+      expenseFundName: accrual.expenseFundName ?? (supplier.expenseTypeId === accrual.expenseTypeId ? supplier.expenseFundName : null),
       openingDebt: 0,
       openingAdvance: 0,
       closingDebt: accrual.amount,
