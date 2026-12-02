@@ -315,6 +315,15 @@ public sealed class DictionariesController(
         return Ok(await dictionaryService.GetSuppliersAsync(groupId, search, cancellationToken, limit, includeArchived));
     }
 
+    [HttpGet("suppliers/{id:guid}/services")]
+    [ProducesResponseType<IReadOnlyList<SupplierServiceAssignmentDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<IReadOnlyList<SupplierServiceAssignmentDto>>> GetSupplierServices(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await dictionaryService.GetSupplierServicesAsync(id, cancellationToken);
+        return result.Succeeded ? Ok(result.Value) : ToError(result);
+    }
+
     [HttpGet("suppliers/page")]
     [ProducesResponseType<PagedResult<SupplierDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResult<SupplierDto>>> GetSuppliersPage([FromQuery] Guid? groupId, [FromQuery] string? search, [FromQuery] int? offset, [FromQuery] int? limit, [FromQuery] string? sortBy, [FromQuery] string? sortDirection, [FromQuery] bool includeArchived, CancellationToken cancellationToken)

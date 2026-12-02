@@ -28,6 +28,7 @@ public sealed class GarageBalanceDbContext(DbContextOptions<GarageBalanceDbConte
     public DbSet<GaragePeopleCountPeriod> GaragePeopleCountPeriods => Set<GaragePeopleCountPeriod>();
     public DbSet<GarageTariffAssignment> GarageTariffAssignments => Set<GarageTariffAssignment>();
     public DbSet<SupplierGroup> SupplierGroups => Set<SupplierGroup>();
+    public DbSet<SupplierServiceAssignment> SupplierServiceAssignments => Set<SupplierServiceAssignment>();
     public DbSet<SupplierService> SupplierServices => Set<SupplierService>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SupplierContact> SupplierContacts => Set<SupplierContact>();
@@ -365,6 +366,21 @@ public sealed class GarageBalanceDbContext(DbContextOptions<GarageBalanceDbConte
             entity.HasKey(group => group.Id);
             entity.Property(group => group.Name).HasMaxLength(200).IsRequired();
             entity.HasIndex(group => group.Name).IsUnique().HasFilter("\"IsArchived\" = false");
+        });
+
+        modelBuilder.Entity<SupplierServiceAssignment>(entity =>
+        {
+            entity.ToTable("supplier_service_assignments");
+            entity.HasKey(assignment => new { assignment.SupplierId, assignment.SupplierServiceId });
+            entity.HasIndex(assignment => new { assignment.SupplierId, assignment.ExpenseTypeId }).IsUnique().HasFilter("\"IsArchived\" = FALSE");
+            entity.HasOne(assignment => assignment.Supplier).WithMany(supplier => supplier.AdditionalServices)
+                .HasForeignKey(assignment => assignment.SupplierId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(assignment => assignment.SupplierService).WithMany()
+                .HasForeignKey(assignment => assignment.SupplierServiceId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(assignment => assignment.ExpenseType).WithMany()
+                .HasForeignKey(assignment => assignment.ExpenseTypeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(assignment => assignment.ExpenseFund).WithMany()
+                .HasForeignKey(assignment => assignment.ExpenseFundId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<SupplierService>(entity =>

@@ -374,6 +374,9 @@ public sealed class EfSupplierRepository(GarageBalanceDbContext dbContext) : ISu
             .Include(supplier => supplier.ExpenseType)
             .Include(supplier => supplier.ExpenseFund)
             .Include(supplier => supplier.SupplierService)
+            .Include(supplier => supplier.AdditionalServices).ThenInclude(assignment => assignment.SupplierService)
+            .Include(supplier => supplier.AdditionalServices).ThenInclude(assignment => assignment.ExpenseType)
+            .Include(supplier => supplier.AdditionalServices).ThenInclude(assignment => assignment.ExpenseFund)
             .SingleOrDefaultAsync(supplier => supplier.Id == id && !supplier.IsArchived, cancellationToken);
     }
 

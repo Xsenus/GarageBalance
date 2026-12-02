@@ -25063,6 +25063,45 @@ describe('App', () => {
     expect(within(financePanel).getByText('Разбивка: 06.2026 300.00')).toBeInTheDocument()
   })
 
+  it('creates an accrual for an additional supplier service from the payments workspace', async () => {
+    const user = userEvent.setup()
+    const primary = createAccountingType({ id: 'water', name: 'Вода' })
+    const additional = createAccountingType({ id: 'heating', name: 'Отопление' })
+    const supplier = createSupplier({
+      id: 'supplier', name: 'Поставщик', expenseTypeId: primary.id,
+      expenseFundId: 'water-fund', expenseFundName: 'Водный фонд',
+    })
+    const dictionaryClient = createDictionaryClient({
+      getSuppliers: async () => [supplier],
+      getExpenseTypes: async () => [primary, additional],
+      getSupplierServices: async () => [{
+        supplierServiceId: 'heating-service', serviceName: additional.name, expenseTypeId: additional.id,
+        expenseFundId: 'heating-fund', fundName: 'Фонд отопления', fundBalance: 100, isActive: true,
+      }],
+    })
+    const financeClient = createStatefulFinanceClient()
+    const createSupplierAccrual = vi.spyOn(financeClient, 'createSupplierAccrual')
+    render(<App authClient={createAuthClient()} dictionaryClient={dictionaryClient} financeClient={financeClient} importClient={createImportClient()} reportClient={createReportClient()} releaseClient={createReleaseClient()} userClient={createUserClient()} />)
+
+    await user.type(screen.getByLabelText('Пароль'), 'StrongPass123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+    await openSection(user, 'Платежи')
+    const financePanel = within(await screen.findByRole('region', { name: 'Платежи' }))
+    const service = financePanel.getByRole('combobox', { name: 'Услуга начисления поставщику' })
+    await waitFor(() => expect(service).toBeEnabled())
+    await user.click(service)
+    await user.click(financePanel.getByRole('option', { name: additional.name }))
+    expect(financePanel.getByText('Фонд расходования: Фонд отопления')).toBeInTheDocument()
+    const amount = financePanel.getByRole('textbox', { name: 'Сумма начисления поставщику' })
+    await user.clear(amount)
+    await user.type(amount, '125')
+    await user.click(financePanel.getAllByRole('button', { name: 'Начислить' })[1])
+
+    await waitFor(() => expect(createSupplierAccrual).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      supplierId: supplier.id, expenseTypeId: additional.id, amount: 125,
+    })))
+  })
+
   it('creates supplier accrual from payments workspace', async () => {
     const user = userEvent.setup()
     const statefulFinanceClient = createStatefulFinanceClient()

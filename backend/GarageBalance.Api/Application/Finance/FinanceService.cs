@@ -3254,8 +3254,8 @@ public sealed partial class FinanceService(
                 return supplierExpenseTypeValidation;
             }
 
-            expenseFundId = GetSupplierExpenseFundId(supplier);
-            expenseFund = GetSupplierExpenseFund(supplier);
+            expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
+            expenseFundId = expenseFund?.Id;
             if (request.ExpenseFundId.HasValue && request.ExpenseFundId != expenseFundId)
             {
                 return FinanceResult<FinancialOperationDto>.Failure(
@@ -4316,8 +4316,8 @@ public sealed partial class FinanceService(
 
         var isCashExpense = expensePaymentSource == ExpensePaymentSources.Cash;
         var allowNegativeFundBalance = !isCashExpense && request.ConfirmNegativeFundBalance;
-        var configuredExpenseFundId = GetSupplierExpenseFundId(supplier);
-        var configuredExpenseFund = GetSupplierExpenseFund(supplier);
+        var configuredExpenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
+        var configuredExpenseFundId = configuredExpenseFund?.Id;
         var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLinkForPayment(supplier, expenseType);
         if (supplierExpenseTypeValidation is not null)
         {
@@ -5449,7 +5449,7 @@ public sealed partial class FinanceService(
         {
             return supplierExpenseTypeValidation;
         }
-        var expenseFund = GetSupplierExpenseFund(supplier)!;
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id)!;
 
         var month = MonthPeriod.Normalize(request.AccountingMonth);
         var documentNumber = NormalizeOptional(request.DocumentNumber);
@@ -5515,7 +5515,7 @@ public sealed partial class FinanceService(
         {
             return supplierExpenseTypeValidation;
         }
-        var expenseFund = GetSupplierExpenseFund(supplier)!;
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id)!;
 
         var month = MonthPeriod.Normalize(request.AccountingMonth);
         var documentNumber = NormalizeOptional(request.DocumentNumber);
@@ -9919,6 +9919,11 @@ public sealed partial class FinanceService(
 
     private static FinanceResult<SupplierAccrualDto>? ValidateSupplierExpenseTypeLink(Supplier supplier, ExpenseType expenseType)
     {
+        if (FindActiveAdditionalSupplierService(supplier, expenseType.Id) is not null)
+        {
+            return null;
+        }
+
         if (supplier.SupplierService is null || supplier.SupplierService.IsArchived)
         {
             return FinanceResult<SupplierAccrualDto>.Failure(
@@ -9940,7 +9945,7 @@ public sealed partial class FinanceService(
                 $"Поставщику «{supplier.Name}» можно начислять только услугу «{supplier.SupplierService.Name}».");
         }
 
-        var expenseFund = GetSupplierExpenseFund(supplier);
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         if (expenseFund is null || expenseFund.IsArchived)
         {
             return FinanceResult<SupplierAccrualDto>.Failure(
@@ -9953,6 +9958,11 @@ public sealed partial class FinanceService(
 
     private static FinanceResult<FinancialOperationDto>? ValidateSupplierExpenseTypeLinkForPayment(Supplier supplier, ExpenseType expenseType)
     {
+        if (FindActiveAdditionalSupplierService(supplier, expenseType.Id) is not null)
+        {
+            return null;
+        }
+
         if (supplier.SupplierService is null || supplier.SupplierService.IsArchived)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
@@ -9974,7 +9984,7 @@ public sealed partial class FinanceService(
                 $"Поставщику «{supplier.Name}» можно провести выплату только по услуге «{supplier.SupplierService.Name}».");
         }
 
-        var expenseFund = GetSupplierExpenseFund(supplier);
+        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         if (expenseFund is null || expenseFund.IsArchived)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
@@ -10223,9 +10233,13 @@ public sealed partial class FinanceService(
         return true;
     }
 
-    private static Guid? GetSupplierExpenseFundId(Supplier supplier) => supplier.ExpenseFundId;
+    private static SupplierServiceAssignment? FindActiveAdditionalSupplierService(Supplier supplier, Guid expenseTypeId) =>
+        supplier.AdditionalServices.FirstOrDefault(item =>
+            item.ExpenseTypeId == expenseTypeId && !item.IsArchived && !item.SupplierService.IsArchived &&
+            !item.ExpenseType.IsArchived && !item.ExpenseFund.IsArchived);
 
-    private static Fund? GetSupplierExpenseFund(Supplier supplier) => supplier.ExpenseFund;
+    private static Fund? GetSupplierExpenseFund(Supplier supplier, Guid expenseTypeId) =>
+        supplier.ExpenseTypeId == expenseTypeId ? supplier.ExpenseFund : FindActiveAdditionalSupplierService(supplier, expenseTypeId)?.ExpenseFund;
 
     private static string? NormalizeExpensePaymentType(string? value)
     {

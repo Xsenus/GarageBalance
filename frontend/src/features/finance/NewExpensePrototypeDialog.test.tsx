@@ -8,6 +8,38 @@ import { FinanceApiError } from '../../services/financeApi'
 import type { SupplierDto } from '../../services/dictionariesApi'
 
 describe('NewExpensePrototypeDialog', () => {
+  it('pays the supplier from the selected additional service fund', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn().mockResolvedValue(null)
+    const supplier = {
+      id: 'supplier', name: 'Поставщик', expenseTypeId: 'water', expenseFundId: 'water-fund',
+      expenseFundName: 'Водный фонд', expenseFundBalance: 1000,
+    } as SupplierDto
+    const getSupplierServices = vi.fn().mockResolvedValue([{
+      supplierServiceId: 'heating-service', serviceName: 'Отопление', expenseTypeId: 'heating',
+      expenseFundId: 'heating-fund', fundName: 'Фонд отопления', fundBalance: 300, isActive: true,
+    }])
+    render(<NewExpensePrototypeDialog
+      availableAmounts={[1000, 1000]}
+      expenseTypes={[
+        { id: 'water', name: 'Вода', code: 'water', isSystem: false, isArchived: false },
+        { id: 'heating', name: 'Отопление', code: 'heating', isSystem: false, isArchived: false },
+      ]}
+      fundsClient={{ getFundOptions: vi.fn() }} accessToken="token"
+      preset={{ expensePaymentSource: 'bank', supplierId: 'supplier' }} suppliers={[supplier]}
+      loadSupplierServices={getSupplierServices} onClose={vi.fn()} onSubmit={onSubmit} />)
+    const service = screen.getByRole('combobox', { name: 'Услуга выплаты поставщику' })
+    await waitFor(() => expect(service).toBeEnabled())
+    await user.click(service)
+    await user.click(screen.getByRole('option', { name: 'Отопление' }))
+    expect(screen.getByText(/Фонд расходования: Фонд отопления/)).toBeInTheDocument()
+    await user.type(screen.getByRole('textbox', { name: 'Сумма выплаты' }), '100')
+    await user.click(screen.getByRole('button', { name: 'Провести' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      supplierId: 'supplier', expenseTypeId: 'heating', expenseFundId: 'heating-fund',
+    }))
+  })
+
   it('shows a fund loading failure and retries while retaining the default unallocated selection', async () => {
     const user = userEvent.setup()
     const getFundOptions = vi.fn().mockRejectedValueOnce(new Error('Список фондов недоступен')).mockResolvedValue([{ id: 'fund', name: 'Доступный фонд', allowOperations: true }])
