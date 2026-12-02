@@ -1662,8 +1662,8 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
       <ReportWorkbookSheet title="Отчёт по изменению фондов">
         {renderPeriodFilter('funds', { from: 'С', to: 'По', extra: <ReportCheckboxMultiSelect label="Фонды" ariaLabel="Фонды отчета" allLabel="Все фонды" placeholder="Выберите фонды" resultsAriaLabel="Доступные фонды" selectedAriaLabel="Выбранные фонды" options={fundFilterOptions} loadOptions={loadFundFilterOptions} selectedValues={selectedFundIds} onChange={setSelectedFundIds} openOnFocus />, actions: renderReportExports('funds', (extension) => downloadDatedReport('funds', extension)) })}
         {renderReportLoadingState(primaryLoading, refreshing)}
-        <label className="report-workbook-comment">
-          <input type="checkbox" checked={manualFundChangesOnly} onChange={(event) => setManualFundChangesOnly(event.target.checked)} />
+        <label className="contractors-check-row">
+          <input type="checkbox" aria-label="Только ручные операции из раздела «Фонды»" checked={manualFundChangesOnly} onChange={(event) => setManualFundChangesOnly(event.target.checked)} />
           {' '}Только ручные операции из раздела «Фонды»
         </label>
         {renderReportError(fundChangeReportError, fundChangeReportLoading)}
