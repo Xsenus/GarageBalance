@@ -5595,6 +5595,32 @@ input.meter-readings-control {
   width: min(920px, 100%);
 }
 
+.detail-dialog.garage-accrual-picker {
+  width: min(900px, 100%);
+}
+
+.garage-accrual-picker .dictionary-table {
+  min-width: 30rem;
+}
+
+.garage-accrual-picker .dictionary-table th:nth-child(2) {
+  width: 8rem;
+}
+
+.garage-accrual-picker .dictionary-table th:nth-child(3) {
+  width: 11rem;
+}
+
+.garage-accrual-picker .dictionary-table :is(th, td):nth-child(2) {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.garage-accrual-picker .dictionary-table td:nth-child(3) button {
+  white-space: nowrap;
+}
+
 .full-payment-dialog {
   width: min(660px, 100%);
 }
