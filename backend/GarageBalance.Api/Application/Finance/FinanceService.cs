@@ -3514,6 +3514,13 @@ public sealed partial class FinanceService(
 
     public async Task<FinanceResult<FinancialOperationDto>> CreateStaffPaymentAsync(CreateStaffPaymentRequest request, Guid? actorUserId, CancellationToken cancellationToken)
     {
+        var expensePaymentSource = NormalizeExpensePaymentSource(request.ExpensePaymentSource, ExpensePaymentTypes.WithoutReceipt);
+        if (expensePaymentSource is null)
+        {
+            return FinanceResult<FinancialOperationDto>.Failure("expense_payment_source_invalid", "Выберите кассу или банковский счёт.");
+        }
+
+        var isCash = expensePaymentSource == ExpensePaymentSources.Cash;
         var staffMember = await staffMemberRepository.FindAsync(request.StaffMemberId, cancellationToken);
         if (staffMember is null)
         {
@@ -3537,7 +3544,7 @@ public sealed partial class FinanceService(
             accountingMonth,
             cancellationToken);
         await using var balanceLock = await financeAvailableBalanceQuery.AcquireUpdateLockAsync(
-            FinanceBalanceAccounts.Cash,
+            isCash ? FinanceBalanceAccounts.Cash : FinanceBalanceAccounts.Bank,
             cancellationToken);
 
         var duplicate = await HasDocumentDuplicateAsync(FinancialOperationKinds.Expense, request.DocumentNumber, request.OperationDate, cancellationToken);
@@ -3556,12 +3563,14 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("staff_payment_amount_exceeds_available", $"Сумма выплаты превышает доступный остаток по сотруднику {MoneyFormatting.Format(availableAmount)}.");
         }
 
-        var availableCashAmount = await CalculateAvailableCashAmountAsync(cancellationToken);
-        if (amount > availableCashAmount)
+        var availableBalance = isCash
+            ? await CalculateAvailableCashAmountAsync(cancellationToken)
+            : await CalculateAvailableBankAmountAsync(cancellationToken);
+        if (amount > availableBalance)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
-                "cash_amount_insufficient",
-                $"Сумма выплаты превышает доступный остаток в кассе {MoneyFormatting.Format(availableCashAmount)}.");
+                isCash ? "cash_amount_insufficient" : "bank_amount_insufficient",
+                $"Сумма выплаты превышает доступный остаток {(isCash ? "в кассе" : "на банковском счёте")} {MoneyFormatting.Format(availableBalance)}.");
         }
 
         var operation = new FinancialOperation
@@ -3576,7 +3585,7 @@ public sealed partial class FinanceService(
             StaffMember = staffMember,
             ExpenseTypeId = salaryExpenseType.Id,
             ExpenseType = salaryExpenseType,
-            ExpensePaymentSource = ExpensePaymentSources.Cash
+            ExpensePaymentSource = expensePaymentSource
         };
 
         financialOperationRepository.Add(operation);
@@ -3614,6 +3623,13 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("operation_version_conflict", "Выплата уже изменена другим пользователем. Обновите данные и повторите действие.");
         }
 
+        var expensePaymentSource = NormalizeExpensePaymentSource(request.ExpensePaymentSource ?? operation.ExpensePaymentSource, ExpensePaymentTypes.WithoutReceipt);
+        if (expensePaymentSource is null)
+        {
+            return FinanceResult<FinancialOperationDto>.Failure("expense_payment_source_invalid", "Выберите кассу или банковский счёт.");
+        }
+
+        var isCash = expensePaymentSource == ExpensePaymentSources.Cash;
         var staffMember = await staffMemberRepository.FindAsync(request.StaffMemberId, cancellationToken);
         if (staffMember is null)
         {
@@ -3635,7 +3651,7 @@ public sealed partial class FinanceService(
             [(operation.StaffMemberId.Value, operation.AccountingMonth), (staffMember.Id, accountingMonth)],
             cancellationToken);
         await using var balanceLock = await financeAvailableBalanceQuery.AcquireUpdateLockAsync(
-            FinanceBalanceAccounts.Cash,
+            FinanceBalanceAccounts.Cash | FinanceBalanceAccounts.Bank,
             cancellationToken);
 
         if (await HasDocumentDuplicateAsync(
@@ -3662,12 +3678,18 @@ public sealed partial class FinanceService(
             return FinanceResult<FinancialOperationDto>.Failure("staff_payment_amount_exceeds_available", $"Сумма выплаты превышает доступный остаток по сотруднику {MoneyFormatting.Format(availableAmount)}.");
         }
 
-        var availableCashAmount = MoneyMath.RoundMoney(await CalculateAvailableCashAmountAsync(cancellationToken) + operation.Amount);
-        if (amount > availableCashAmount)
+        var availableBalance = isCash
+            ? await CalculateAvailableCashAmountAsync(cancellationToken)
+            : await CalculateAvailableBankAmountAsync(cancellationToken);
+        if (isCash == IsCashExpense(operation))
+        {
+            availableBalance = MoneyMath.RoundMoney(availableBalance + operation.Amount);
+        }
+        if (amount > availableBalance)
         {
             return FinanceResult<FinancialOperationDto>.Failure(
-                "cash_amount_insufficient",
-                $"Сумма выплаты превышает доступный остаток в кассе {MoneyFormatting.Format(availableCashAmount)}.");
+                isCash ? "cash_amount_insufficient" : "bank_amount_insufficient",
+                $"Сумма выплаты превышает доступный остаток {(isCash ? "в кассе" : "на банковском счёте")} {MoneyFormatting.Format(availableBalance)}.");
         }
 
         var previousSnapshot = FormatStaffPaymentSnapshot(operation);
@@ -3678,7 +3700,8 @@ public sealed partial class FinanceService(
             ["amount"] = operation.Amount,
             ["documentNumber"] = operation.DocumentNumber,
             ["comment"] = operation.Comment,
-            ["staffMember"] = operation.StaffMember?.FullName
+            ["staffMember"] = operation.StaffMember?.FullName,
+            ["expensePaymentSource"] = IsCashExpense(operation) ? ExpensePaymentSources.Cash : ExpensePaymentSources.Bank
         };
         operation.OperationDate = request.OperationDate;
         operation.AccountingMonth = accountingMonth;
@@ -3689,7 +3712,7 @@ public sealed partial class FinanceService(
         operation.StaffMember = staffMember;
         operation.ExpenseTypeId = salaryExpenseType.Id;
         operation.ExpenseType = salaryExpenseType;
-        operation.ExpensePaymentSource = ExpensePaymentSources.Cash;
+        operation.ExpensePaymentSource = expensePaymentSource;
         operation.UpdatedAtUtc = DateTimeOffset.UtcNow;
         var newValues = new Dictionary<string, object?>
         {
@@ -3698,7 +3721,8 @@ public sealed partial class FinanceService(
             ["amount"] = operation.Amount,
             ["documentNumber"] = operation.DocumentNumber,
             ["comment"] = operation.Comment,
-            ["staffMember"] = staffMember.FullName
+            ["staffMember"] = staffMember.FullName,
+            ["expensePaymentSource"] = expensePaymentSource
         };
         AddAudit(
             actorUserId,

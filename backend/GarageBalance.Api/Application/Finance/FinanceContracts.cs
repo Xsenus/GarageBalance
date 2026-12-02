@@ -187,7 +187,8 @@ public sealed record CreateStaffPaymentRequest(
     DateOnly AccountingMonth,
     [Range(0.01, 999999999)] decimal Amount,
     [MaxLength(120)] string? DocumentNumber,
-    [MaxLength(1000)] string? Comment);
+    [MaxLength(1000)] string? Comment,
+    string? ExpensePaymentSource = null);
 
 public sealed record UpdateStaffPaymentRequest(
     Guid StaffMemberId,
@@ -196,7 +197,8 @@ public sealed record UpdateStaffPaymentRequest(
     [Range(0.01, 999999999)] decimal Amount,
     [MaxLength(120)] string? DocumentNumber,
     [MaxLength(1000)] string? Comment,
-    Guid ExpectedVersion);
+    Guid ExpectedVersion,
+    string? ExpensePaymentSource = null);
 
 public sealed record CreateStaffSalaryAdjustmentRequest(
     Guid StaffMemberId,

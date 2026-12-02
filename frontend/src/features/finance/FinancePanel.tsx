@@ -419,6 +419,7 @@ type ExpensePrototypeSubmitRequest = {
 }
 
 type StaffPaymentPrototypeSubmitRequest = {
+  expensePaymentSource: ExpensePaymentSource
   staffMemberId: string
   operationDate: string
   accountingMonth: string
@@ -5399,6 +5400,7 @@ function PaymentsPrototypePanel({
 
     const payload = {
       staffMemberId: staffMember.id,
+      expensePaymentSource: request.expensePaymentSource,
       operationDate: request.operationDate,
       accountingMonth: request.accountingMonth,
       amount: request.amount,
@@ -6684,7 +6686,8 @@ function PaymentsPrototypePanel({
       ) : null}
       {staffPaymentDialogPreset ? (
         <StaffPaymentPrototypeDialog
-          availableCashAmount={expenseCashAmount + (staffPaymentDialogPreset.record?.amount ?? 0)}
+          availableCashAmount={expenseCashAmount}
+          availableBankAmount={expenseBankAmount}
           preset={staffPaymentDialogPreset}
           staffMembers={staffMembers.filter((staffMember) => !staffMember.isArchived)}
           onClose={closeStaffPaymentDialog}
@@ -7387,12 +7390,14 @@ export function NewExpensePrototypeDialog({
 
 function StaffPaymentPrototypeDialog({
   availableCashAmount,
+  availableBankAmount,
   preset,
   staffMembers,
   onClose,
   onSubmit,
 }: {
   availableCashAmount: number
+  availableBankAmount: number
   preset: StaffPaymentPrototypeDialogPreset
   staffMembers: StaffMemberDto[]
   onClose: () => void
@@ -7401,6 +7406,10 @@ function StaffPaymentPrototypeDialog({
   const dialogRef = useFocusTrap<HTMLElement>(true)
   const cancelRef = useFocusOnOpen<HTMLButtonElement>(true)
   const editedRecord = preset.record
+  const [expensePaymentSource, setExpensePaymentSource] = useState<ExpensePaymentSource>(editedRecord?.expensePaymentSource ?? 'cash')
+  const balance = expensePaymentSource === 'cash' ? availableCashAmount : availableBankAmount
+  const availableBalance = balance + (editedRecord?.expensePaymentSource === expensePaymentSource ? editedRecord.amount : 0)
+  const balanceLocation = expensePaymentSource === 'cash' ? 'В кассе' : 'На банковском счёте'
   const normalizedPresetName = preset.staffMemberName?.trim().toLocaleLowerCase('ru-RU') ?? ''
   const presetStaffMember = normalizedPresetName
     ? staffMembers.find((member) => member.fullName.trim().toLocaleLowerCase('ru-RU').includes(normalizedPresetName))
@@ -7434,8 +7443,8 @@ function StaffPaymentPrototypeDialog({
       setError('Укажите сумму выплаты сотруднику больше нуля.')
       return
     }
-    if (parsedAmount > availableCashAmount) {
-      setError(`В кассе недостаточно средств. Доступно ${formatMoney(availableCashAmount)}.`)
+    if (parsedAmount > availableBalance) {
+      setError(`${balanceLocation} недостаточно средств. Доступно ${formatMoney(availableBalance)}.`)
       return
     }
 
@@ -7444,6 +7453,7 @@ function StaffPaymentPrototypeDialog({
     try {
       const submitError = await onSubmit({
         staffMemberId,
+        expensePaymentSource,
         operationDate,
         accountingMonth: `${accountingMonth}-01`,
         amount: parsedAmount,
@@ -7475,7 +7485,19 @@ function StaffPaymentPrototypeDialog({
           </button>
         </div>
         <form className="dictionary-modal-form payments-prototype-modal-form" noValidate onSubmit={handleSubmit}>
-          <p className="form-hint">Источник выплаты: <strong>касса</strong>. Доступно {formatMoney(availableCashAmount)}. Фонд расходования не требуется.</p>
+          <FormField label="Источник выплаты">
+            <SelectControl
+              aria-label="Источник выплаты сотруднику"
+              value={expensePaymentSource}
+              options={[{ value: 'cash', label: 'Касса' }, { value: 'bank', label: 'Банковский счёт' }]}
+              disabled={saving}
+              onChange={(value) => {
+                setExpensePaymentSource(value === 'bank' ? 'bank' : 'cash')
+                setError(null)
+              }}
+            />
+          </FormField>
+          <p className="form-hint">{balanceLocation} доступно {formatMoney(availableBalance)}. Фонд расходования не требуется.</p>
           {error ? <FormError>{error}</FormError> : null}
           <FormField label="Сотрудник">
             <SelectControl

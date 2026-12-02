@@ -749,6 +749,7 @@ export type CreateExpenseOperationRequest = {
 }
 
 export type CreateStaffPaymentRequest = {
+  expensePaymentSource?: ExpensePaymentSource
   staffMemberId: string
   operationDate: string
   accountingMonth: string
