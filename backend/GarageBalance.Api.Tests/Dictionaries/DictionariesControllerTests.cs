@@ -2383,6 +2383,9 @@ public sealed class DictionariesControllerTests
             return Task.FromResult(new PagedResult<SupplierDto>([], 0, offset ?? 0, limit ?? 100));
         }
 
+        public Task<DictionaryResult<IReadOnlyList<SupplierServiceAssignmentDto>>> GetSupplierServicesAsync(Guid supplierId, CancellationToken cancellationToken) =>
+            Task.FromResult(DictionaryResult<IReadOnlyList<SupplierServiceAssignmentDto>>.Success([]));
+
         public Task<DictionaryResult<SupplierDto>> CreateSupplierAsync(UpsertSupplierRequest request, Guid? actorUserId, CancellationToken cancellationToken)
         {
             LastActorUserId = actorUserId;

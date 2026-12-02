@@ -297,7 +297,21 @@ export type UpsertSupplierGroupRequest = {
   name: string
 }
 
+export type SupplierServiceAssignment = {
+  supplierServiceId: string
+  expenseFundId: string
+}
+
+export type SupplierServiceAssignmentDto = SupplierServiceAssignment & {
+  serviceName: string
+  expenseTypeId: string
+  fundName: string
+  fundBalance: number
+  isActive: boolean
+}
+
 export type UpsertSupplierRequest = {
+  additionalServices?: SupplierServiceAssignment[]
   name: string
   groupId: string
   inn?: string
@@ -502,6 +516,7 @@ export type DictionaryClient = {
   archiveSupplierGroup(accessToken: string, id: string, reason: string): Promise<void>
   restoreSupplierGroup(accessToken: string, id: string): Promise<SupplierGroupDto>
   getSuppliers(accessToken: string, groupId?: string, search?: string, limit?: number, includeArchived?: boolean, signal?: AbortSignal): Promise<SupplierDto[]>
+  getSupplierServices?(accessToken: string, supplierId: string, signal?: AbortSignal): Promise<SupplierServiceAssignmentDto[]>
   getSuppliersPage?(accessToken: string, groupId?: string, search?: string, offset?: number, limit?: number, includeArchived?: boolean, sortBy?: string, sortDirection?: string, signal?: AbortSignal): Promise<PagedResult<SupplierDto>>
   createSupplier(accessToken: string, request: UpsertSupplierRequest): Promise<SupplierDto>
   updateSupplier(accessToken: string, id: string, request: UpsertSupplierRequest): Promise<SupplierDto>
@@ -713,6 +728,9 @@ export const dictionariesApi: DictionaryClient = {
   },
   getSuppliers(accessToken, groupId, search, limit = defaultDictionaryListLimit, includeArchived = false, signal) {
     return requestJson(accessToken, withQuery('/api/dictionaries/suppliers', { groupId, search, limit, includeArchived: includeArchived || undefined }), { signal })
+  },
+  getSupplierServices(accessToken, supplierId, signal) {
+    return requestJson(accessToken, `/api/dictionaries/suppliers/${supplierId}/services`, { signal })
   },
   getSuppliersPage(accessToken, groupId, search, offset = 0, limit = defaultDictionaryListLimit, includeArchived = false, sortBy, sortDirection, signal) {
     return requestJson(accessToken, withQuery('/api/dictionaries/suppliers/page', { groupId, search, offset, limit, includeArchived: includeArchived || undefined, sortBy, sortDirection }), { signal })

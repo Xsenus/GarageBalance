@@ -974,6 +974,73 @@ public sealed class DictionaryService(
         return new PagedResult<SupplierDto>(page.Items.Select(item => ToSupplierDto(item.Supplier, item.PrimaryContact, item.DebtTotal)).ToList(), page.TotalCount, normalizedOffset, normalizedLimit);
     }
 
+    public async Task<DictionaryResult<IReadOnlyList<SupplierServiceAssignmentDto>>> GetSupplierServicesAsync(
+        Guid supplierId, CancellationToken cancellationToken)
+    {
+        var supplier = await supplierRepository.FindActiveWithGroupAsync(supplierId, cancellationToken);
+        if (supplier is null)
+        {
+            return DictionaryResult<IReadOnlyList<SupplierServiceAssignmentDto>>.Failure("supplier_not_found", "Поставщик не найден.");
+        }
+
+        return DictionaryResult<IReadOnlyList<SupplierServiceAssignmentDto>>.Success(
+            supplier.AdditionalServices.Where(item => !item.IsArchived).OrderBy(item => item.SupplierService.Name)
+                .Select(item => new SupplierServiceAssignmentDto(
+                    item.SupplierServiceId, item.SupplierService.Name, item.ExpenseTypeId, item.ExpenseFundId,
+                    item.ExpenseFund.Name, item.ExpenseFund.Balance, !item.SupplierService.IsArchived && !item.ExpenseType.IsArchived && !item.ExpenseFund.IsArchived))
+                .ToList());
+    }
+
+    private async Task<DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>> ResolveAdditionalSupplierServicesAsync(
+        IReadOnlyList<SupplierServiceAssignmentRequest> requested, Guid? primaryServiceId, Guid? primaryExpenseTypeId,
+        Guid? actorUserId, CancellationToken cancellationToken)
+    {
+        if (requested.Count > 0 && !primaryServiceId.HasValue)
+        {
+            return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Failure(
+                "supplier_primary_service_required", "Сначала выберите основную услугу поставщика.");
+        }
+
+        if (requested.Count > 20 || requested.Select(item => item.SupplierServiceId).Distinct().Count() != requested.Count ||
+            requested.Any(item => item.SupplierServiceId == primaryServiceId))
+        {
+            return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Failure(
+                "supplier_service_assignments_invalid", "Услуги не должны повторяться. Можно добавить до 20 дополнительных услуг.");
+        }
+
+        var result = new List<SupplierServiceAssignment>();
+        foreach (var item in requested)
+        {
+            var service = await supplierServiceRepository.FindActiveAsync(item.SupplierServiceId, cancellationToken);
+            var fund = await fundRepository.FindFundForUpdateAsync(item.ExpenseFundId, cancellationToken);
+            if (service is null || fund is null || fund.IsArchived)
+            {
+                return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Failure(
+                    "supplier_service_assignment_invalid", "Для каждой услуги выберите действующую услугу и её фонд расходования.");
+            }
+
+            var typeResult = await ResolveSupplierExpenseTypeAsync(service, null, null, actorUserId, cancellationToken);
+            if (!typeResult.Succeeded || typeResult.Value is not { } type)
+            {
+                return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Failure(
+                    typeResult.ErrorCode ?? "supplier_service_assignment_invalid", typeResult.ErrorMessage ?? "Учётная услуга недоступна.");
+            }
+            if (type.Id == primaryExpenseTypeId || result.Any(existing => existing.ExpenseTypeId == type.Id))
+            {
+                return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Failure(
+                    "supplier_service_assignments_invalid", "Каждая услуга поставщика должна иметь отдельный вид выплаты.");
+            }
+
+            result.Add(new SupplierServiceAssignment
+            {
+                SupplierService = service, SupplierServiceId = service.Id, ExpenseType = type, ExpenseTypeId = type.Id,
+                ExpenseFund = fund, ExpenseFundId = fund.Id
+            });
+        }
+
+        return DictionaryResult<IReadOnlyList<SupplierServiceAssignment>>.Success(result);
+    }
+
     public async Task<DictionaryResult<SupplierDto>> CreateSupplierAsync(UpsertSupplierRequest request, Guid? actorUserId, CancellationToken cancellationToken)
     {
         if (!PhoneNumberNormalizer.TryNormalize(request.Phone, out var phone))
@@ -1063,6 +1130,19 @@ public sealed class DictionaryService(
             Comment = NormalizeOptional(request.Comment)
         };
 
+        if (request.AdditionalServices is { Count: > 0 } requested)
+        {
+            var assignments = await ResolveAdditionalSupplierServicesAsync(requested, supplier.SupplierServiceId, supplier.ExpenseTypeId, actorUserId, cancellationToken);
+            if (!assignments.Succeeded)
+            {
+                return DictionaryResult<SupplierDto>.Failure(assignments.ErrorCode!, assignments.ErrorMessage!);
+            }
+            foreach (var assignment in assignments.Value!)
+            {
+                supplier.AdditionalServices.Add(assignment);
+            }
+        }
+
         supplierRepository.Add(supplier);
         AddAudit(actorUserId, "dictionary.supplier_created", "supplier", supplier.Id, $"Создан поставщик {supplier.Name}.");
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -1071,6 +1151,7 @@ public sealed class DictionaryService(
 
     public async Task<DictionaryResult<SupplierDto>> UpdateSupplierAsync(Guid id, UpsertSupplierRequest request, Guid? actorUserId, CancellationToken cancellationToken)
     {
+        await using var allocationLock = await fundRepository.AcquireAllocationLockAsync(cancellationToken);
         var supplier = await supplierRepository.FindActiveWithGroupAsync(id, cancellationToken);
         if (supplier is null)
         {
@@ -1157,7 +1238,55 @@ public sealed class DictionaryService(
         }
         var expenseType = expenseTypeResult.Value;
 
-        if (SupplierMatches(supplier, name, group.Id, supplierService?.Id, expenseType?.Id, expenseFund?.Id, inn, legalAddress, contactPerson, phone, email, startingBalance, startingDebt, comment))
+        var servicesChanged = false;
+        var oldAdditionalServices = string.Join(", ", supplier.AdditionalServices.Where(item => !item.IsArchived).OrderBy(item => item.SupplierService.Name)
+            .Select(item => $"{item.SupplierService.Name} ({item.ExpenseFund.Name})"));
+        if (request.AdditionalServices is null && supplier.AdditionalServices.Any(item => !item.IsArchived &&
+                (supplierService is null || item.SupplierServiceId == supplierService.Id || item.ExpenseTypeId == expenseType?.Id)))
+        {
+            return DictionaryResult<SupplierDto>.Failure(
+                "supplier_service_assignments_invalid", "Уточните дополнительные услуги при изменении основной услуги поставщика.");
+        }
+        if (request.AdditionalServices is { } requested)
+        {
+            var assignments = await ResolveAdditionalSupplierServicesAsync(requested, supplierService?.Id, expenseType?.Id, actorUserId, cancellationToken);
+            if (!assignments.Succeeded)
+            {
+                return DictionaryResult<SupplierDto>.Failure(assignments.ErrorCode!, assignments.ErrorMessage!);
+            }
+            var byService = assignments.Value!.ToDictionary(item => item.SupplierServiceId);
+            foreach (var existing in supplier.AdditionalServices.ToArray())
+            {
+                if (!byService.Remove(existing.SupplierServiceId, out var updated))
+                {
+                    if (!existing.IsArchived)
+                    {
+                        existing.IsArchived = true;
+                        servicesChanged = true;
+                    }
+                }
+                else if (existing.IsArchived || existing.ExpenseFundId != updated.ExpenseFundId || existing.ExpenseTypeId != updated.ExpenseTypeId)
+                {
+                    existing.IsArchived = false;
+                    existing.ExpenseFund = updated.ExpenseFund;
+                    existing.ExpenseFundId = updated.ExpenseFundId;
+                    existing.ExpenseType = updated.ExpenseType;
+                    existing.ExpenseTypeId = updated.ExpenseTypeId;
+                    servicesChanged = true;
+                }
+            }
+            foreach (var assignment in byService.Values)
+            {
+                supplier.AdditionalServices.Add(assignment);
+                servicesChanged = true;
+            }
+        }
+        else if (supplier.AdditionalServices.Any(item => !item.IsArchived && (item.SupplierServiceId == supplierService?.Id || item.ExpenseTypeId == expenseType?.Id)))
+        {
+            return DictionaryResult<SupplierDto>.Failure("supplier_service_assignments_invalid", "Основная услуга уже добавлена в список дополнительных.");
+        }
+
+        if (!servicesChanged && SupplierMatches(supplier, name, group.Id, supplierService?.Id, expenseType?.Id, expenseFund?.Id, inn, legalAddress, contactPerson, phone, email, startingBalance, startingDebt, comment))
         {
             return DictionaryResult<SupplierDto>.Success(await ToSupplierDtoWithDebtAsync(supplier, cancellationToken));
         }
@@ -1194,6 +1323,13 @@ public sealed class DictionaryService(
             ["startingDebt"] = startingDebt,
             ["comment"] = comment
         };
+
+        if (servicesChanged)
+        {
+            oldValues["additionalServices"] = oldAdditionalServices;
+            newValues["additionalServices"] = string.Join(", ", supplier.AdditionalServices.Where(item => !item.IsArchived).OrderBy(item => item.SupplierService.Name)
+                .Select(item => $"{item.SupplierService.Name} ({item.ExpenseFund.Name})"));
+        }
 
         supplier.Name = name;
         supplier.GroupId = group.Id;

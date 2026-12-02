@@ -658,6 +658,27 @@ public sealed class EfExpenseWorksheetQuery(
                 StaffCreatedAtUtc = (DateTimeOffset?)null
             });
 
+        var additionalSupplierFunds = dbContext.SupplierServiceAssignments.AsNoTracking()
+            .Where(assignment => !assignment.IsArchived && !assignment.Supplier.IsArchived && !assignment.SupplierService.IsArchived &&
+                !assignment.ExpenseFund.IsArchived && !assignment.ExpenseType.IsArchived)
+            .Select(assignment => new
+            {
+                Category = SupplierFundCategory,
+                SupplierId = (Guid?)assignment.SupplierId,
+                StaffMemberId = (Guid?)assignment.ExpenseFundId,
+                CounterpartyName = (string?)assignment.ExpenseFund!.Name,
+                TypeId = (Guid?)assignment.ExpenseTypeId,
+                TypeName = (string?)null,
+                TypeCode = (string?)null,
+                Amount = assignment.ExpenseFund!.Balance,
+                IncomeTotal = 0m,
+                BankDepositTotal = 0m,
+                CashExpenseTotal = 0m,
+                BankExpenseTotal = 0m,
+                HistoryStartMonth = (DateOnly?)null,
+                StaffCreatedAtUtc = (DateTimeOffset?)null
+            });
+
         var supplierStartingBalances = dbContext.Suppliers
             .AsNoTracking()
             .Where(supplier =>
@@ -726,6 +747,7 @@ public sealed class EfExpenseWorksheetQuery(
             .Concat(bankDeposits)
             .Concat(balanceAdjustments)
             .Concat(supplierFunds)
+            .Concat(additionalSupplierFunds)
             .Concat(salaryConfiguration)
             .Concat(supplierStartingBalances)
             .ToListAsync(cancellationToken);

@@ -1354,6 +1354,65 @@ public sealed class DictionaryServiceTests
     }
 
     [Fact]
+    public async Task SupplierAdditionalServices_UseSeparateFundsForAccrualAndPayment()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var context = database.Context;
+        var dictionaries = DictionaryServiceTestFactory.Create(context);
+        var catalog = DictionaryServiceTestFactory.CreateSupplierCatalog(context);
+        var group = await dictionaries.CreateSupplierGroupAsync(new UpsertSupplierGroupRequest("Поставщики"), null, CancellationToken.None);
+        var water = await catalog.CreateAsync(new UpsertSupplierServiceRequest("Вода"), null, CancellationToken.None);
+        var heating = await catalog.CreateAsync(new UpsertSupplierServiceRequest("Отопление"), null, CancellationToken.None);
+        var waterFund = new Fund { Name = "Водный фонд", NormalizedName = "ВОДНЫЙ ФОНД", Balance = 100m };
+        var heatingFund = new Fund { Name = "Фонд отопления", NormalizedName = "ФОНД ОТОПЛЕНИЯ", Balance = 200m };
+        context.AddRange(waterFund, heatingFund);
+        await context.SaveChangesAsync();
+        var request = new UpsertSupplierRequest(
+            "Поставщик", group.Value!.Id, null, null, null, null, null, 0m, null,
+            water.Value!.Id, ExpenseFundId: waterFund.Id,
+            AdditionalServices: [new(heating.Value!.Id, heatingFund.Id)]);
+
+        var created = await dictionaries.CreateSupplierAsync(request, null, CancellationToken.None);
+        Assert.True(created.Succeeded, created.ErrorMessage);
+        var supplierId = created.Value!.Id;
+        context.ChangeTracker.Clear();
+        var assignments = await dictionaries.GetSupplierServicesAsync(supplierId, CancellationToken.None);
+        var additional = Assert.Single(assignments.Value!);
+        Assert.Equal((heating.Value.Id, heatingFund.Id, true), (additional.SupplierServiceId, additional.ExpenseFundId, additional.IsActive));
+        Assert.NotEqual(created.Value.ExpenseTypeId, additional.ExpenseTypeId);
+        var finance = FinanceServiceTestFactory.Create(context);
+        var month = new DateOnly(2026, 11, 1);
+        var accrual = await finance.CreateSupplierAccrualAsync(
+            new(supplierId, additional.ExpenseTypeId, month, 50m, AccrualSources.Manual, null, null), null, CancellationToken.None);
+        Assert.True(accrual.Succeeded, accrual.ErrorMessage);
+        Assert.Equal(heatingFund.Id, accrual.Value!.ExpenseFundId);
+        var wrongFund = await finance.CreateExpenseAsync(
+            new(supplierId, additional.ExpenseTypeId, month, month, 25m, null, null,
+                ExpensePaymentTypes.WithReceipt, ExpensePaymentSources.Bank, ExpenseFundId: waterFund.Id), null, CancellationToken.None);
+        Assert.Equal("supplier_expense_fund_mismatch", wrongFund.ErrorCode);
+        context.CashBankTransfers.Add(new CashBankTransfer { TransferDate = month, Amount = 100m });
+        await context.SaveChangesAsync();
+        var payment = await finance.CreateExpenseAsync(
+            new(supplierId, additional.ExpenseTypeId, month, month, 25m, null, null,
+                ExpensePaymentTypes.WithReceipt, ExpensePaymentSources.Bank, ExpenseFundId: heatingFund.Id), null, CancellationToken.None);
+        Assert.True(payment.Succeeded, payment.ErrorMessage);
+        Assert.Equal(heatingFund.Id, payment.Value!.ExpenseFundId);
+
+        var duplicate = await dictionaries.UpdateSupplierAsync(
+            supplierId, request with { AdditionalServices = [new(water.Value.Id, waterFund.Id)] }, null, CancellationToken.None);
+        Assert.Equal("supplier_service_assignments_invalid", duplicate.ErrorCode);
+        var archived = await dictionaries.UpdateSupplierAsync(supplierId, request with { AdditionalServices = [] }, null, CancellationToken.None);
+        Assert.True(archived.Succeeded, archived.ErrorMessage);
+        Assert.Empty((await dictionaries.GetSupplierServicesAsync(supplierId, CancellationToken.None)).Value!);
+        var rejected = await finance.CreateSupplierAccrualAsync(
+            new(supplierId, additional.ExpenseTypeId, month, 10m, AccrualSources.Manual, null, null), null, CancellationToken.None);
+        Assert.False(rejected.Succeeded);
+        var reactivated = await dictionaries.UpdateSupplierAsync(supplierId, request, null, CancellationToken.None);
+        Assert.True(reactivated.Succeeded, reactivated.ErrorMessage);
+        Assert.Equal(additional.ExpenseTypeId, Assert.Single((await dictionaries.GetSupplierServicesAsync(supplierId, CancellationToken.None)).Value!).ExpenseTypeId);
+    }
+
+    [Fact]
     public async Task CreateAndUpdateSupplierAsync_UsesIndependentSupplierServiceCatalog()
     {
         await using var database = await TestDatabase.CreateAsync();

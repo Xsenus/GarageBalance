@@ -22,6 +22,7 @@ public sealed class Supplier : IOptimisticConcurrencyEntity
 
     public Guid GroupId { get; set; }
     public SupplierGroup Group { get; set; } = null!;
+    public ICollection<SupplierServiceAssignment> AdditionalServices { get; set; } = [];
     public Guid? SupplierServiceId { get; set; }
     public SupplierService? SupplierService { get; set; }
     public Guid? ChargeServiceSettingId { get; set; }

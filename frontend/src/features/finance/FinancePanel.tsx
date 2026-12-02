@@ -543,6 +543,15 @@ export function FinancePanel({
   const selectedExpenseSupplier = suppliers.find((supplier) => supplier.id === expenseForm.supplierId)
   const [accrualForm, setAccrualForm] = useState({ garageId: '', incomeTypeId: '', accountingMonth: month, amount: 0, source: 'manual' as 'manual' | 'regular', comment: '' })
   const [supplierAccrualForm, setSupplierAccrualForm] = useState({ supplierId: '', expenseTypeId: '', accountingMonth: month, amount: 0, source: 'manual' as 'manual' | 'regular', documentNumber: '', comment: '' })
+  const supplierForAccrual = suppliers.find((supplier) => supplier.id === supplierAccrualForm.supplierId)
+  const { serviceOptions: accrualServiceOptions, serviceLoadError: accrualServiceLoadError } = useSupplierExpenseServices(
+    supplierForAccrual, expenseTypes, dictionaryClient.getSupplierServices, auth.accessToken,
+  )
+  const accrualService = accrualServiceOptions.find((service) => service.value === supplierAccrualForm.expenseTypeId)
+  const { serviceOptions: expenseServiceOptions, serviceLoadError: expenseServiceLoadError } = useSupplierExpenseServices(
+    selectedExpenseSupplier, expenseTypes, dictionaryClient.getSupplierServices, auth.accessToken,
+  )
+  const expenseService = expenseServiceOptions.find((service) => service.value === expenseForm.expenseTypeId)
   const [salaryForm, setSalaryForm] = useState({ supplierGroupId: '', accountingMonth: month, amount: 0, documentNumber: '', comment: '' })
   const [salaryStatus, setSalaryStatus] = useState<string | null>(null)
   const [meterForm, setMeterForm] = useState({ garageId: '', meterKind: 'water', accountingMonth: month, readingDate: today, currentValue: 0, comment: '' })
@@ -1411,6 +1420,25 @@ export function FinancePanel({
     }
   }
 
+  const supplierAccrualServiceSelect = (
+    <SelectControl aria-label="Услуга начисления поставщику" required value={supplierAccrualForm.expenseTypeId}
+      options={accrualServiceOptions.length ? accrualServiceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
+      onChange={(expenseTypeId) => {
+        setSupplierAccrualForm((current) => ({ ...current, expenseTypeId }))
+        setSupplierAccrualValidationErrors([])
+      }}
+      disabled={accrualServiceOptions.length <= 1} />
+  )
+  const supplierExpenseServiceSelect = (
+    <SelectControl aria-label="Услуга выплаты" required value={expenseForm.expenseTypeId}
+      options={expenseServiceOptions.length ? expenseServiceOptions : [{ value: '', label: 'Услуга не настроена' }]}
+      onChange={(expenseTypeId) => {
+        const expenseFundId = expenseServiceOptions.find((item) => item.value === expenseTypeId)?.fundId ?? ''
+        setExpenseForm((current) => ({ ...current, expenseTypeId, expenseFundId, confirmNegativeFundBalance: false }))
+      }}
+      disabled={expenseServiceOptions.length <= 1} />
+  )
+
   function selectSupplierForAccrual(supplierId: string) {
     const supplier = suppliers.find((item) => item.id === supplierId)
     setSupplierAccrualForm((value) => ({
@@ -2181,7 +2209,7 @@ export function FinancePanel({
 
   function renderExpenseFundConfirmation() {
     return <NegativeFundBalanceConfirmation
-      visible={expenseForm.expensePaymentSource === 'bank' && expenseForm.amount > (selectedExpenseSupplier?.expenseFundBalance ?? 0)}
+      visible={expenseForm.expensePaymentSource === 'bank' && expenseForm.amount > (expenseService?.fundBalance ?? 0)}
       checked={expenseForm.confirmNegativeFundBalance}
       disabled={saving === 'expense' || !canWritePayments}
       onChange={(checked) => { setExpenseForm({ ...expenseForm, confirmNegativeFundBalance: checked }); setError(null) }} />
@@ -2276,17 +2304,8 @@ export function FinancePanel({
                 })
               }} />
           ))}
-          {financeField('expenseType', (
-            <SelectControl
-              aria-label="Услуга выплаты"
-              required
-              value={expenseForm.expenseTypeId}
-              options={expenseForm.expenseTypeId
-                ? [{ value: expenseForm.expenseTypeId, label: expenseTypes.find((item) => item.id === expenseForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-                : [{ value: '', label: 'Услуга не настроена' }]}
-              onChange={() => undefined}
-              disabled />
-          ))}
+          {financeField('expenseType', supplierExpenseServiceSelect)}
+          {expenseServiceLoadError ? <FormError>{expenseServiceLoadError}</FormError> : null}
           {financeField('expensePaymentType', (
             <SelectControl
               aria-label="Тип выплаты"
@@ -2295,7 +2314,7 @@ export function FinancePanel({
               options={expensePaymentTypeOptions}
               onChange={(expensePaymentType) => setExpenseForm({ ...expenseForm, expensePaymentType: expensePaymentType as ExpensePaymentType })} />
           ))}
-          <p className="form-hint">Фонд расходования: <strong>{selectedExpenseSupplier?.expenseFundName ?? 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
+          <p className="form-hint">Фонд расходования: <strong>{expenseService?.fundName || 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
           <div className="inline-fields">
             {financeField('expenseDate', <LocalizedDatePicker ariaLabel="Дата выплаты" mode="date" value={expenseForm.operationDate} onChange={(operationDate) => setExpenseForm({ ...expenseForm, operationDate })} required />)}
             {financeField('expenseMonth', <LocalizedDatePicker ariaLabel="Месяц выплаты" mode="month" value={expenseForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setExpenseForm({ ...expenseForm, accountingMonth: `${accountingMonth}-01` })} required />)}
@@ -2352,11 +2371,9 @@ export function FinancePanel({
               ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
             ]} onChange={selectSupplierForAccrual} />
           ))}
-          {financeField('supplierAccrualType', (
-            <SelectControl aria-label="Услуга начисления поставщику" required value={supplierAccrualForm.expenseTypeId} options={supplierAccrualForm.expenseTypeId
-              ? [{ value: supplierAccrualForm.expenseTypeId, label: expenseTypes.find((item) => item.id === supplierAccrualForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-              : [{ value: '', label: 'Для поставщика услуга не настроена' }]} onChange={() => undefined} disabled />
-          ))}
+          {financeField('supplierAccrualType', supplierAccrualServiceSelect)}
+          {accrualService?.fundName ? <p className="form-hint">Фонд расходования: {accrualService.fundName}</p> : null}
+          {accrualServiceLoadError ? <FormError>{accrualServiceLoadError}</FormError> : null}
           <div className="inline-fields">
           {financeField('supplierAccrualMonth', <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={supplierAccrualForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setSupplierAccrualForm({ ...supplierAccrualForm, accountingMonth: `${accountingMonth}-01` })} required />)}
             {financeField('supplierAccrualAmount', <MoneyInput aria-label="Сумма начисления поставщику" min="0.01" value={supplierAccrualForm.amount} onValueChange={(amount) => setSupplierAccrualForm({ ...supplierAccrualForm, amount })} required />)}
@@ -2674,20 +2691,14 @@ export function FinancePanel({
                   confirmNegativeFundBalance: false,
               })
             }} />
-          <SelectControl
-            aria-label="Услуга выплаты"
-            value={expenseForm.expenseTypeId}
-            options={expenseForm.expenseTypeId
-              ? [{ value: expenseForm.expenseTypeId, label: expenseTypes.find((item) => item.id === expenseForm.expenseTypeId)?.name ?? 'Настроенная услуга' }]
-              : [{ value: '', label: 'Услуга не настроена' }]}
-            onChange={() => undefined}
-            disabled />
+          {supplierExpenseServiceSelect}
+          {expenseServiceLoadError ? <FormError>{expenseServiceLoadError}</FormError> : null}
           <SelectControl
             aria-label="Тип выплаты"
             value={expenseForm.expensePaymentType}
             options={expensePaymentTypeOptions}
             onChange={(expensePaymentType) => setExpenseForm({ ...expenseForm, expensePaymentType: expensePaymentType as ExpensePaymentType })} />
-          <p className="form-hint">Фонд расходования: <strong>{selectedExpenseSupplier?.expenseFundName ?? 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
+          <p className="form-hint">Фонд расходования: <strong>{expenseService?.fundName || 'не настроен'}</strong>. Источник выплаты: <strong>{expenseForm.expensePaymentSource === 'cash' ? 'касса' : 'банковский счёт'}</strong>.</p>
           <div className="inline-fields">
             <LocalizedDatePicker ariaLabel="Дата выплаты" mode="date" value={expenseForm.operationDate} onChange={(operationDate) => setExpenseForm({ ...expenseForm, operationDate })} required />
             <LocalizedDatePicker ariaLabel="Месяц выплаты" mode="month" value={expenseForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setExpenseForm({ ...expenseForm, accountingMonth: `${accountingMonth}-01` })} required />
@@ -2731,9 +2742,9 @@ export function FinancePanel({
             { value: '', label: 'Выберите поставщика' },
             ...suppliers.map((supplier) => ({ value: supplier.id, label: supplier.name })),
           ]} onChange={selectSupplierForAccrual} />
-          <SelectControl aria-label="Услуга начисления поставщику" value={supplierAccrualForm.expenseTypeId} options={supplierAccrualForm.expenseTypeId
-            ? [{ value: supplierAccrualForm.expenseTypeId, label: getSupplierAccrualExpenseType(suppliers.find((supplier) => supplier.id === supplierAccrualForm.supplierId), expenseTypes)?.name ?? 'Настроенная услуга' }]
-            : [{ value: '', label: 'Для поставщика услуга не настроена' }]} onChange={() => undefined} disabled />
+          {supplierAccrualServiceSelect}
+          {accrualService?.fundName ? <p className="form-hint">Фонд расходования: {accrualService.fundName}</p> : null}
+          {accrualServiceLoadError ? <FormError>{accrualServiceLoadError}</FormError> : null}
           <div className="inline-fields">
           <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={supplierAccrualForm.accountingMonth.slice(0, 7)} onChange={(accountingMonth) => setSupplierAccrualForm({ ...supplierAccrualForm, accountingMonth: `${accountingMonth}-01` })} required />
             <MoneyInput aria-label="Сумма начисления поставщику" min="0.01" value={supplierAccrualForm.amount} onValueChange={(amount) => setSupplierAccrualForm({ ...supplierAccrualForm, amount })} required />
@@ -5366,13 +5377,8 @@ function PaymentsPrototypePanel({
     const supplier = request.supplierId
       ? suppliers.find((item) => item.id === request.supplierId && !item.isArchived) ?? null
       : null
-    if (request.expensePaymentSource === 'bank') {
-      if (!supplier) {
-        return 'Для выплаты с банковского счёта выберите поставщика.'
-      }
-      if (supplier.expenseTypeId !== expenseType.id) {
-        return `Поставщику «${supplier.name}» можно провести выплату только по настроенной услуге.`
-      }
+    if (request.expensePaymentSource === 'bank' && !supplier) {
+      return 'Для выплаты с банковского счёта выберите поставщика.'
     }
     const payload = {
       supplierId: supplier?.id,
@@ -5465,14 +5471,9 @@ function PaymentsPrototypePanel({
     }
 
     const editedItem = supplierAccrualDialogPreset?.item
-    const expenseType = editedItem
-      ? expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
-      : getSupplierAccrualExpenseType(supplier, expenseTypes)
+    const expenseType = expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
     if (!expenseType) {
       return 'Для выбранного поставщика не настроена услуга начисления.'
-    }
-    if (!editedItem && expenseType.id !== request.expenseTypeId) {
-      return 'Услуга начисления не соответствует выбранному поставщику.'
     }
 
     const payload: CreateSupplierAccrualRequest = {
@@ -6688,6 +6689,7 @@ function PaymentsPrototypePanel({
           accessToken={auth.accessToken}
           preset={expenseDialogPreset}
           suppliers={suppliers.filter((supplier) => !supplier.isArchived)}
+          loadSupplierServices={dictionaryClient.getSupplierServices}
           onClose={closeExpenseDialog}
           onSubmit={commitExpensePayment}
         />
@@ -6704,6 +6706,8 @@ function PaymentsPrototypePanel({
       ) : null}
       {supplierAccrualDialogPreset ? (
         <NewAccrualPrototypeDialog
+          accessToken={auth.accessToken}
+          loadSupplierServices={dictionaryClient.getSupplierServices}
           expenseTypes={expenseTypes.filter((expenseType) => !expenseType.isArchived)}
           preset={supplierAccrualDialogPreset}
           suppliers={suppliers.filter((supplier) => !supplier.isArchived)}
@@ -7136,6 +7140,68 @@ function BankDepositPrototypeDialog({
   )
 }
 
+type SupplierExpenseServiceOption = {
+  value: string
+  label: string
+  fundId: string
+  fundName: string
+  fundBalance: number | null
+}
+
+function useSupplierExpenseServices(
+  supplier: SupplierDto | undefined,
+  expenseTypes: AccountingTypeDto[],
+  loadSupplierServices: DictionaryClient['getSupplierServices'],
+  accessToken: string,
+) {
+  const supplierId = supplier?.id
+  const [result, setResult] = useState<{
+    supplierId: string
+    options: SupplierExpenseServiceOption[]
+    error: string | null
+  } | null>(null)
+
+  useEffect(() => {
+    if (!supplierId || !loadSupplierServices) return
+    const controller = new AbortController()
+    void loadSupplierServices(accessToken, supplierId, controller.signal).then((items) => {
+      if (controller.signal.aborted) return
+      setResult({
+        supplierId,
+        options: items.filter((item) => item.isActive).map((item) => ({
+          value: item.expenseTypeId,
+          label: item.serviceName,
+          fundId: item.expenseFundId,
+          fundName: item.fundName,
+          fundBalance: item.fundBalance,
+        })),
+        error: null,
+      })
+    }).catch((error: unknown) => {
+      if (controller.signal.aborted) return
+      setResult({
+        supplierId,
+        options: [],
+        error: error instanceof Error ? error.message : 'Не удалось загрузить услуги поставщика.',
+      })
+    })
+    return () => controller.abort()
+  }, [accessToken, loadSupplierServices, supplierId])
+
+  const primaryExpenseType = getSupplierAccrualExpenseType(supplier, expenseTypes)
+  const serviceOptions = [
+    ...(primaryExpenseType && supplier?.expenseFundId ? [{
+      value: primaryExpenseType.id,
+      label: primaryExpenseType.name,
+      fundId: supplier.expenseFundId,
+      fundName: supplier.expenseFundName ?? '',
+      fundBalance: supplier.expenseFundBalance ?? null,
+    }] : []),
+    ...(result?.supplierId === supplierId ? result?.options ?? [] : []),
+  ]
+  return { serviceOptions, serviceLoadError: result?.supplierId === supplierId ? result?.error : null }
+}
+
 export function NewExpensePrototypeDialog({
   availableAmounts,
   expenseTypes,
@@ -7143,6 +7209,7 @@ export function NewExpensePrototypeDialog({
   accessToken,
   preset,
   suppliers,
+  loadSupplierServices,
   onClose,
   onSubmit,
 }: {
@@ -7152,6 +7219,7 @@ export function NewExpensePrototypeDialog({
   accessToken: string
   preset: ExpensePrototypeDialogPreset
   suppliers: SupplierDto[]
+  loadSupplierServices?: DictionaryClient['getSupplierServices']
   onClose: () => void
   onSubmit: (request: ExpensePrototypeSubmitRequest) => Promise<string | null>
 }) {
@@ -7175,7 +7243,7 @@ export function NewExpensePrototypeDialog({
   const [expenseTypeId, setExpenseTypeId] = useState(
     (editedRecord?.expensePaymentSource ?? preset.expensePaymentSource) === 'cash'
       ? editedRecord?.expenseTypeId ?? (presetExpenseType ?? expenseTypes.find((expenseType) => !expenseType.isArchived))?.id ?? ''
-      : editedRecord?.expenseTypeId ?? getSupplierAccrualExpenseType(initialSupplier, expenseTypes)?.id ?? '',
+      : editedRecord?.expenseTypeId ?? presetExpenseType?.id ?? getSupplierAccrualExpenseType(initialSupplier, expenseTypes)?.id ?? '',
   )
   const [expenseFundId, setExpenseFundId] = useState(editedRecord?.expenseFundId ?? (initialPaymentSource === 'cash' ? '' : initialSupplier?.expenseFundId ?? ''))
   const [expensePaymentType, setExpensePaymentType] = useState<ExpensePaymentType>(editedRecord?.expensePaymentType ?? 'with_receipt')
@@ -7190,7 +7258,11 @@ export function NewExpensePrototypeDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId)
-  const knownFundBalance = isCashExpense ? null : selectedSupplier?.expenseFundBalance ?? null
+  const { serviceOptions, serviceLoadError } = useSupplierExpenseServices(
+    isCashExpense ? undefined : selectedSupplier, expenseTypes, loadSupplierServices, accessToken,
+  )
+  const selectedService = serviceOptions.find((service) => service.value === expenseTypeId)
+  const knownFundBalance = isCashExpense ? null : selectedService?.fundBalance ?? null
   const needsFundConfirmation = serverFundConfirmationRequired || (knownFundBalance !== null && (parsePaymentMoney(amount) ?? 0) > knownFundBalance)
   function resetFundConfirmation() {
     setConfirmNegativeFundBalance(false)
@@ -7209,7 +7281,7 @@ export function NewExpensePrototypeDialog({
       setError('Выберите услугу или статью выплаты.')
       return
     }
-    if (!isCashExpense && !selectedSupplier?.expenseFundId) {
+    if (!isCashExpense && !selectedService?.fundId) {
       setError('Для услуги поставщика должен быть настроен фонд расходования.')
       return
     }
@@ -7234,7 +7306,7 @@ export function NewExpensePrototypeDialog({
         expenseTypeId,
         expensePaymentType,
         expensePaymentSource,
-        expenseFundId: expenseFundId || undefined,
+        expenseFundId: (isCashExpense ? expenseFundId : selectedService?.fundId) || undefined,
         confirmNegativeFundBalance: needsFundConfirmation && confirmNegativeFundBalance,
         operationDate,
         accountingMonth: `${accountingMonth}-01`,
@@ -7326,21 +7398,21 @@ export function NewExpensePrototypeDialog({
               value={expenseTypeId}
               options={isCashExpense
                 ? expenseTypes.filter((expenseType) => !expenseType.isArchived).map((expenseType) => ({ value: expenseType.id, label: expenseType.name }))
-                : expenseTypeId
-                  ? [{ value: expenseTypeId, label: expenseTypes.find((expenseType) => expenseType.id === expenseTypeId)?.name ?? 'Настроенная услуга' }]
-                  : [{ value: '', label: 'Услуга не настроена' }]}
+                : serviceOptions.length > 0 ? serviceOptions : [{ value: '', label: 'Услуга не настроена' }]}
               onChange={(nextExpenseTypeId) => {
                 setExpenseTypeId(nextExpenseTypeId)
+                resetFundConfirmation()
                 setError(null)
               }}
-              disabled={!isCashExpense || saving} />
+              disabled={saving || (!isCashExpense && serviceOptions.length <= 1)} />
           </FormField>
           {!isCashExpense ? <p className="form-hint">
-            Фонд расходования: {selectedSupplier?.expenseFundName ?? 'не настроен'}
-            {selectedSupplier?.expenseFundId
-              ? ` · доступно в фонде ${formatMoney(selectedSupplier.expenseFundBalance ?? 0)}`
+            Фонд расходования: {selectedService?.fundName || 'не настроен'}
+            {selectedService?.fundId
+              ? ` · доступно в фонде ${formatMoney(selectedService.fundBalance ?? 0)}`
               : ''}
           </p> : null}
+          {serviceLoadError ? <FormError>{serviceLoadError}</FormError> : null}
           {isCashExpense ? <>
             {funds.loading ? <LoadingSkeleton label="Загружаем фонды расходования" rows={1} columns={1} /> : null}
             {funds.error ? <AsyncErrorState message={funds.error} onRetry={funds.reload} retrying={funds.loading} /> : null}
@@ -7857,12 +7929,16 @@ function StaffSalaryAdjustmentPrototypeDialog({
 }
 
 function NewAccrualPrototypeDialog({
+  accessToken,
+  loadSupplierServices,
   expenseTypes,
   preset,
   suppliers,
   onClose,
   onSubmit,
 }: {
+  accessToken: string
+  loadSupplierServices: DictionaryClient['getSupplierServices']
   expenseTypes: AccountingTypeDto[]
   preset: SupplierAccrualPrototypeDialogPreset
   suppliers: SupplierDto[]
@@ -7884,6 +7960,11 @@ function NewAccrualPrototypeDialog({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const selectedSupplier = suppliers.find((supplier) => supplier.id === supplierId)
+  const { serviceOptions, serviceLoadError } = useSupplierExpenseServices(
+    selectedSupplier, expenseTypes, loadSupplierServices, accessToken,
+  )
+  const selectedService = serviceOptions.find((service) => service.value === expenseTypeId)
+
   useEscapeKey(!saving, onClose)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -7897,7 +7978,7 @@ function NewAccrualPrototypeDialog({
       setError('Для выбранного поставщика не настроена услуга начисления.')
       return
     }
-    if (!selectedSupplier?.expenseFundId) {
+    if (!selectedService) {
       setError('Для услуги поставщика должен быть настроен фонд расходования.')
       return
     }
@@ -7966,19 +8047,14 @@ function NewAccrualPrototypeDialog({
           </FormField>
           <FormField
             label="Услуга"
-            hint={`Фонд расходования: ${selectedSupplier?.expenseFundName ?? 'не настроен'}`}>
+            hint={`Фонд расходования: ${selectedService?.fundName || 'не настроен'}`}>
             <SelectControl
               aria-label="Услуга начисления поставщику"
               required
               value={expenseTypeId}
-              options={expenseTypeId
-                ? [{
-                    value: expenseTypeId,
-                    label: expenseTypes.find((item) => item.id === expenseTypeId)?.name ?? 'Связанная услуга',
-                  }]
-                : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
-              onChange={() => undefined}
-              disabled />
+              options={serviceOptions.length > 0 ? serviceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
+              onChange={(value) => { setExpenseTypeId(value); setError(null) }}
+              disabled={saving || serviceOptions.length < 2} />
           </FormField>
           <FormField label="Месяц">
             <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={accountingMonth} required disabled={saving} onChange={(nextAccountingMonth) => {
@@ -7998,6 +8074,7 @@ function NewAccrualPrototypeDialog({
           <FormField label="Комментарий">
             <textarea aria-label="Комментарий начисления поставщику" rows={5} value={comment} disabled={saving} onChange={(event) => setComment(event.target.value)} />
           </FormField>
+          {serviceLoadError ? <FormError>{serviceLoadError}</FormError> : null}
           {error ? <FormError>{error}</FormError> : null}
           <div className="detail-dialog-actions">
             <button className="secondary-button" type="submit" disabled={saving}>{saving ? 'Сохраняем...' : 'Сохранить'}</button>

@@ -45,16 +45,24 @@ public sealed class EfConsolidatedMonthlyReportQuery(GarageBalanceDbContext dbCo
             return new Dictionary<Guid, Guid>();
         }
 
+        var serviceFunds = dbContext.Suppliers.AsNoTracking()
+            .Where(supplier => !supplier.IsArchived && supplier.ExpenseTypeId.HasValue && supplier.ExpenseFundId.HasValue)
+            .Select(supplier => new { ExpenseTypeId = supplier.ExpenseTypeId!.Value, FundId = supplier.ExpenseFundId!.Value })
+            .Concat(dbContext.SupplierServiceAssignments.AsNoTracking()
+                .Where(assignment => !assignment.IsArchived && !assignment.Supplier.IsArchived &&
+                    !assignment.SupplierService.IsArchived && !assignment.ExpenseType.IsArchived && !assignment.ExpenseFund.IsArchived)
+                .Select(assignment => new { assignment.ExpenseTypeId, FundId = assignment.ExpenseFundId }));
+
         var linked = await (
             from income in dbContext.IncomeTypes.AsNoTracking()
-            join supplier in dbContext.Suppliers.AsNoTracking() on income.DestinationFundId equals supplier.ExpenseFundId
+            join service in serviceFunds on income.DestinationFundId equals service.FundId
             where incomeTypeIds.Contains(income.Id) && income.DestinationFundId.HasValue &&
-                !supplier.IsArchived && supplier.ExpenseTypeId.HasValue && expenseTypeIds.Contains(supplier.ExpenseTypeId.Value) &&
+                expenseTypeIds.Contains(service.ExpenseTypeId) &&
                 !dbContext.IncomeTypes.Any(other => !other.IsArchived && other.Id != income.Id && other.DestinationFundId == income.DestinationFundId) &&
-                !dbContext.Suppliers.Any(other => !other.IsArchived && other.ExpenseTypeId.HasValue &&
-                    ((other.ExpenseFundId == supplier.ExpenseFundId && other.ExpenseTypeId != supplier.ExpenseTypeId) ||
-                     (other.ExpenseTypeId == supplier.ExpenseTypeId && other.ExpenseFundId != supplier.ExpenseFundId)))
-            select new { IncomeTypeId = income.Id, ExpenseTypeId = supplier.ExpenseTypeId!.Value })
+                !serviceFunds.Any(other =>
+                    (other.FundId == service.FundId && other.ExpenseTypeId != service.ExpenseTypeId) ||
+                    (other.ExpenseTypeId == service.ExpenseTypeId && other.FundId != service.FundId))
+            select new { IncomeTypeId = income.Id, service.ExpenseTypeId })
             .Distinct()
             .ToListAsync(cancellationToken);
 
