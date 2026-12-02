@@ -1,0 +1,44 @@
+name: Docker package probe
+
+on:
+  push:
+    branches: [fix/dec02-docker-verification]
+    paths: [.github/workflows/docker-package-probe.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check the API image package versions
+        shell: bash
+        run: |
+          dockerfile=backend/GarageBalance.Api/Dockerfile
+          runtime="$(awk '$1 == "FROM" && $4 == "runtime" { print $2 }' "$dockerfile")"
+          mapfile -t pins < <(awk '/^        (curl|libpq5|mdbtools|postgresql-client-common|postgresql-client-17)=/ { print $1 }' "$dockerfile")
+          log="$RUNNER_TEMP/docker-package-probe.log"
+          if ! docker run --rm --entrypoint /bin/sh \
+              --mount "type=bind,src=$GITHUB_WORKSPACE/infrastructure/deployment/postgresql-archive-keyring.asc,dst=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc,readonly" \
+              "$runtime" -ec '
+                . /etc/os-release
+                printf "%s\n" "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list
+                apt-get update
+                for pin do
+                  package="${pin%%=*}"
+                  candidate="$(apt-cache policy "$package" | awk "/Candidate:/ { print \$2 }")"
+                  printf "PACKAGE %s %s\n" "$package" "$candidate"
+                done
+                apt-get --simulate install --no-install-recommends "$@"
+              ' sh "${pins[@]}" >"$log" 2>&1; then
+            failed=true
+          fi
+          grep -E '^PACKAGE [a-z0-9-]+ [[:alnum:]:.+~-]+$|^E: |^W: ' "$log" |
+            while IFS= read -r line; do
+              line="$(printf '%s' "$line" | sed -E 's@([[:alnum:]/._:-]+)\?[^[:space:]"]+@\1?[redacted]@g')"
+              printf '::notice::%s\n' "${line//%/%25}"
+            done || true
+          if [ "${failed:-false}" = true ]; then exit 1; fi
