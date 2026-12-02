@@ -409,6 +409,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   const [feeReportError, setFeeReportError] = useState<string | null>(null)
   const [feeDebtorsVisible, setFeeDebtorsVisible] = useState(false)
   const [feeDetailMode, setFeeDetailMode] = useState<'debtors' | 'all'>('debtors')
+  const [feeDetailOrigin, setFeeDetailOrigin] = useState<{ selectedIds: string[]; showGarages: boolean; mode: 'debtors' | 'all' } | null>(null)
   const [garageAccrualsGrouped, setGarageAccrualsGrouped] = useState(false)
   const [incomePaymentsGrouped, setIncomePaymentsGrouped] = useState(true)
   const [reportExporting, setReportExporting] = useState<string | null>(null)
@@ -1540,6 +1541,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           type="button"
           aria-label={`Открыть детализацию сбора ${row.name}`}
           onClick={() => {
+            setFeeDetailOrigin((origin) => origin ?? { selectedIds: selectedFeeEntryIds, showGarages: feeDebtorsVisible, mode: feeDetailMode })
             setSelectedFeeEntryIds([row.incomeTypeId])
             setFeeDebtorsVisible(true)
             setFeeDetailMode('all')
@@ -1599,6 +1601,16 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
               primaryLoading || feeReportError ? undefined : 'Данных по сбору нет',
             )}
             <div className="report-workbook-side-summary" aria-label="Детализация сбора">
+              {feeDetailOrigin ? (
+                <button className="link-button" type="button" onClick={() => {
+                  setSelectedFeeEntryIds(feeDetailOrigin.selectedIds)
+                  setFeeDebtorsVisible(feeDetailOrigin.showGarages)
+                  setFeeDetailMode(feeDetailOrigin.mode)
+                  setFeeDetailOrigin(null)
+                }}>
+                  Назад к отчёту по сборам
+                </button>
+              ) : null}
               {feeReportError && report ? <p className="form-hint">Итоги не обновлены.</p> : null}
               {primaryLoading ? <LoadingSkeleton label="Загружаем итоги сбора" rows={3} /> : (
                 <dl>
