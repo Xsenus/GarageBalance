@@ -5406,14 +5406,15 @@ function PaymentsPrototypePanel({
     }
 
     const editedItem = supplierAccrualDialogPreset?.item
-    const expenseType = expenseTypes.find((item) => item.id === request.expenseTypeId && !item.isArchived)
-    if (!expenseType) {
+    const editedRow = supplierAccrualDialogPreset?.row
+    const keepsOriginalService = editedItem && editedRow?.supplierId === request.supplierId && editedRow.expenseTypeId === request.expenseTypeId
+    if (!keepsOriginalService && !expenseTypes.some((item) => item.id === request.expenseTypeId && !item.isArchived)) {
       return 'Для выбранного поставщика не настроена услуга начисления.'
     }
 
     const payload: CreateSupplierAccrualRequest = {
       supplierId: supplier.id,
-      expenseTypeId: expenseType.id,
+      expenseTypeId: request.expenseTypeId,
       accountingMonth: request.accountingMonth,
       amount: request.amount,
       source: request.source,
@@ -7801,7 +7802,12 @@ function NewAccrualPrototypeDialog({
   const { serviceOptions, serviceLoadError } = useSupplierExpenseServices(
     selectedSupplier, expenseTypes, loadSupplierServices, accessToken,
   )
+  const isOriginalService = Boolean(editedItem && supplierId === preset.row?.supplierId && expenseTypeId === preset.row?.expenseTypeId)
   const selectedService = serviceOptions.find((service) => service.value === expenseTypeId)
+  const accrualServiceOptions = isOriginalService && !selectedService
+    ? [{ value: expenseTypeId, label: preset.row?.item ?? 'Связанная услуга' }, ...serviceOptions]
+    : serviceOptions
+  const fundName = isOriginalService ? preset.row?.expenseFundName : selectedService?.fundName
 
   useEscapeKey(!saving, onClose)
 
@@ -7816,7 +7822,7 @@ function NewAccrualPrototypeDialog({
       setError('Для выбранного поставщика не настроена услуга начисления.')
       return
     }
-    if (!selectedService) {
+    if (!selectedService && !isOriginalService) {
       setError('Для услуги поставщика должен быть настроен фонд расходования.')
       return
     }
@@ -7885,14 +7891,14 @@ function NewAccrualPrototypeDialog({
           </FormField>
           <FormField
             label="Услуга"
-            hint={`Фонд расходования: ${selectedService?.fundName || 'не настроен'}`}>
+            hint={`Фонд расходования: ${fundName || (isOriginalService ? 'из сохранённого начисления' : 'не настроен')}`}>
             <SelectControl
               aria-label="Услуга начисления поставщику"
               required
               value={expenseTypeId}
-              options={serviceOptions.length > 0 ? serviceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
+              options={accrualServiceOptions.length > 0 ? accrualServiceOptions : [{ value: '', label: 'Для поставщика услуга не настроена' }]}
               onChange={(value) => { setExpenseTypeId(value); setError(null) }}
-              disabled={saving || serviceOptions.length < 2} />
+              disabled={saving || accrualServiceOptions.length < 2} />
           </FormField>
           <FormField label="Месяц">
             <LocalizedDatePicker ariaLabel="Месяц начисления поставщику" mode="month" value={accountingMonth} required disabled={saving} onChange={(nextAccountingMonth) => {

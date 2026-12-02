@@ -5505,17 +5505,24 @@ public sealed partial class FinanceService(
             return FinanceResult<SupplierAccrualDto>.Failure("supplier_not_found", "Поставщик для начисления не найден.");
         }
 
-        var expenseType = await expenseTypeRepository.FindActiveAsync(request.ExpenseTypeId, cancellationToken);
+        var keepsOriginalService = accrual.SupplierId == request.SupplierId && accrual.ExpenseTypeId == request.ExpenseTypeId;
+        var expenseType = keepsOriginalService
+            ? accrual.ExpenseType
+            : await expenseTypeRepository.FindActiveAsync(request.ExpenseTypeId, cancellationToken);
         if (expenseType is null)
         {
             return FinanceResult<SupplierAccrualDto>.Failure("expense_type_not_found", "Вид начисления поставщику не найден.");
         }
-        var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLink(supplier, expenseType);
-        if (supplierExpenseTypeValidation is not null)
+        var expenseFund = accrual.ExpenseFund;
+        if (!keepsOriginalService)
         {
-            return supplierExpenseTypeValidation;
+            var supplierExpenseTypeValidation = ValidateSupplierExpenseTypeLink(supplier, expenseType);
+            if (supplierExpenseTypeValidation is not null)
+            {
+                return supplierExpenseTypeValidation;
+            }
+            expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id);
         }
-        var expenseFund = GetSupplierExpenseFund(supplier, expenseType.Id)!;
 
         var month = MonthPeriod.Normalize(request.AccountingMonth);
         var documentNumber = NormalizeOptional(request.DocumentNumber);
@@ -5548,7 +5555,7 @@ public sealed partial class FinanceService(
         {
             ["supplier"] = supplier.Name,
             ["expenseType"] = expenseType.Name,
-            ["expenseFund"] = expenseFund.Name,
+            ["expenseFund"] = expenseFund?.Name,
             ["accountingMonth"] = month,
             ["amount"] = amount,
             ["source"] = source,
@@ -5560,7 +5567,7 @@ public sealed partial class FinanceService(
         accrual.Supplier = supplier;
         accrual.ExpenseTypeId = expenseType.Id;
         accrual.ExpenseType = expenseType;
-        accrual.ExpenseFundId = expenseFund.Id;
+        accrual.ExpenseFundId = expenseFund?.Id;
         accrual.ExpenseFund = expenseFund;
         accrual.AccountingMonth = month;
         accrual.Amount = amount;

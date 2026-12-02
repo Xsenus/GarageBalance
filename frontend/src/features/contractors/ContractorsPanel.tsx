@@ -4273,7 +4273,7 @@ function SupplierPrototypeDialog({ accessToken, canAdjustOpeningData, dictionary
                     onChange={(expenseFundId) => updateAdditionalService(index, { expenseFundId })}
                   />
                 </FormField>
-                <button className="icon-button" type="button" aria-label={`Убрать дополнительную услугу ${index + 1}`} disabled={saving} onClick={() =>
+                <button className="icon-button danger-icon-button" type="button" aria-label={`Убрать дополнительную услугу ${index + 1}`} disabled={saving} onClick={() =>
                   setForm((current) => ({ ...current, additionalServices: additionalServices.filter((_, rowIndex) => rowIndex !== index) }))}>
                   <Trash2 size={16} aria-hidden="true" />
                 </button>
