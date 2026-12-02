@@ -373,6 +373,8 @@ type PenaltyAccrualPrototypeSubmitRequest = {
 type ExpensePrototypeDialogPreset = {
   expensePaymentSource: ExpensePaymentSource
   expenseTypeName?: string
+  supplierId?: string
+  accountingMonth?: string
   amount?: number
   rowIndex?: number
   record?: PayoutEditRecord
@@ -380,6 +382,8 @@ type ExpensePrototypeDialogPreset = {
 
 type StaffPaymentPrototypeDialogPreset = {
   staffMemberName?: string
+  staffMemberId?: string
+  accountingMonth?: string
   amount?: number
   rowIndex?: number
   record?: PayoutEditRecord
@@ -3705,6 +3709,8 @@ function PaymentsPrototypePanel({
   const expenseTriggerRef = useRef<HTMLElement | null>(null)
   const [staffPaymentDialogPreset, setStaffPaymentDialogPreset] = useState<StaffPaymentPrototypeDialogPreset | null>(null)
   const staffPaymentTriggerRef = useRef<HTMLElement | null>(null)
+  const expenseQuickPaymentRequestRef = useRef<AbortController | null>(null)
+  const [openingExpenseQuickPayment, setOpeningExpenseQuickPayment] = useState(false)
   const [staffSalaryAdjustmentDialogPreset, setStaffSalaryAdjustmentDialogPreset] = useState<StaffSalaryAdjustmentPrototypeDialogPreset | null>(null)
   const staffSalaryAdjustmentTriggerRef = useRef<HTMLElement | null>(null)
   const [staffSalaryAdjustmentCancel, setStaffSalaryAdjustmentCancel] = useState<StaffSalaryAdjustmentCancelState | null>(null)
@@ -3900,6 +3906,10 @@ function PaymentsPrototypePanel({
       controller.abort()
     }
   }, [auth.accessToken, financeClient, overdueDebtRefresh, selectedGarageId, selectedGarageOverdueDebt])
+
+  useEffect(() => () => {
+    expenseQuickPaymentRequestRef.current?.abort()
+  }, [activeTab, auth.accessToken, expenseWorksheetMonthFrom, expenseWorksheetMonthTo])
 
   useEffect(() => {
     if (activeTab !== 'expense') {
@@ -4099,6 +4109,52 @@ function PaymentsPrototypePanel({
   function closeStaffPaymentDialog() {
     setStaffPaymentDialogPreset(null)
     restoreFocusAfterClose(staffPaymentTriggerRef)
+  }
+
+  async function openExpenseQuickPayment(event: MouseEvent<HTMLButtonElement>, row: PaymentPrototypeRow, rowIndex: number) {
+    const trigger = event.currentTarget
+    const isStaff = row.rowKind === 'staff'
+    let amount = row.closingDebt
+    let accountingMonth: string | undefined
+    expenseQuickPaymentRequestRef.current?.abort()
+    const controller = new AbortController()
+    expenseQuickPaymentRequestRef.current = controller
+    setOpeningExpenseQuickPayment(true)
+    setPaymentError(null)
+
+    try {
+      if (expenseWorksheetMonthFrom !== expenseWorksheetMonthTo) {
+        const currentMonth = getCurrentMonthInputValue()
+        accountingMonth = (expenseWorksheetMonthTo < currentMonth ? currentMonth : expenseWorksheetMonthTo) + '-01'
+        const worksheet = await financeClient.getExpenseWorksheet(auth.accessToken, { accountingMonth }, controller.signal)
+        if (controller.signal.aborted) return
+        const currentRow = createExpenseRowsFromWorksheet(worksheet).find((candidate) => isStaff
+          ? candidate.rowKind === 'staff' && candidate.staffMemberId === row.staffMemberId
+          : candidate.rowKind === 'supplier' && candidate.supplierId === row.supplierId && candidate.expenseTypeId === row.expenseTypeId)
+        amount = currentRow?.closingDebt ?? 0
+      }
+
+      if (amount <= 0) {
+        setPaymentError('По выбранной строке нет непогашенного остатка для выплаты.')
+        return
+      }
+
+      if (!(await onEnsureReferences()) || controller.signal.aborted) return
+      if (isStaff) {
+        staffPaymentTriggerRef.current = trigger
+        setStaffPaymentDialogPreset({ staffMemberId: row.staffMemberId ?? undefined, staffMemberName: row.counterparty ?? undefined, accountingMonth, amount, rowIndex })
+      } else {
+        expenseTriggerRef.current = trigger
+        setExpenseDialogPreset({ expensePaymentSource: 'bank', supplierId: row.supplierId ?? undefined, expenseTypeName: row.item, accountingMonth, amount, rowIndex })
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setPaymentError(error instanceof Error ? error.message : 'Не удалось проверить остаток для выплаты.')
+    } finally {
+      if (expenseQuickPaymentRequestRef.current === controller) {
+        expenseQuickPaymentRequestRef.current = null
+        setOpeningExpenseQuickPayment(false)
+      }
+    }
   }
 
   async function loadGarageIncomeWorksheet(
@@ -5719,9 +5775,10 @@ function PaymentsPrototypePanel({
     width: `${incomeWorksheetColumnDefinitions.reduce((total, column) => total + incomeWorksheetColumnWidths[column.key], 0)}px`,
   }), [incomeWorksheetColumnWidths])
   const incomeWorksheetColumnResize = useColumnResize(incomeWorksheetColumnDefinitions, incomeWorksheetColumnWidths, setIncomeWorksheetColumnWidths)
-  const visibleExpenseWorksheetColumns = isEditableExpenseWorksheetPeriod
-    ? expenseWorksheetColumnDefinitions
-    : expenseWorksheetColumnDefinitions.slice(0, 6)
+  const showExpenseActions = isEditableExpenseWorksheetPeriod ||
+    (canWritePayments && expenseWorksheetMonthFrom < expenseWorksheetMonthTo)
+  const visibleExpenseWorksheetColumns = expenseWorksheetColumnDefinitions.filter((column) =>
+    column.key === 'fund' ? isEditableExpenseWorksheetPeriod : column.key !== 'action' || showExpenseActions)
   const expenseWorksheetTableStyle = useMemo<CSSProperties>(() => ({
     width: `${visibleExpenseWorksheetColumns.reduce((total, column) => total + expenseWorksheetColumnWidths[column.key], 0)}px`,
   }), [expenseWorksheetColumnWidths, visibleExpenseWorksheetColumns])
@@ -6254,7 +6311,6 @@ function PaymentsPrototypePanel({
                   {expenseRows.map((row, index) => {
                     const supplier = row.counterparty ?? ''
                     const isStaffPaymentRow = row.rowKind === 'staff'
-                    const suggestedAmount = row.closingDebt > 0 ? row.closingDebt : undefined
                     const openingBalance = toSignedExpenseWorksheetBalance(row.openingDebt, row.openingAdvance)
                     const closingBalance = toSignedExpenseWorksheetBalance(row.closingDebt, row.closingAdvance)
                     const breakdownKey = getExpenseSupplierBreakdownKey(row)
@@ -6310,30 +6366,23 @@ function PaymentsPrototypePanel({
                         <td>{formatPaymentMoney(row.paid)}</td>
                         <td>{formatPaymentMoney(closingBalance)}</td>
                         {isEditableExpenseWorksheetPeriod ? (
-                          <>
-                            <td className={typeof row.difference === 'number' && row.difference < 0 ? 'money-expense' : typeof row.difference === 'number' && row.difference > 0 ? 'money-income' : undefined}>
-                              {formatPaymentMoney(row.difference)}
-                            </td>
-                            <td>
-                              {row.action ? (
-                                <button className="link-button" type="button" onClick={(event) => {
-                                  if (isStaffPaymentRow) {
-                                    openStaffPaymentDialog(event, { staffMemberName: supplier, amount: suggestedAmount, rowIndex: index })
-                                    return
-                                  }
-
-                                  openExpenseDialog(event, { expensePaymentSource: 'bank', expenseTypeName: row.item, amount: suggestedAmount, rowIndex: index })
-                                }} aria-label={isStaffPaymentRow ? `Оплатить сотрудника ${supplier}` : `Оплатить ${row.item}`}>
-                                  Оплатить
-                                </button>
-                              ) : null}
-                            </td>
-                          </>
+                          <td className={typeof row.difference === 'number' && row.difference < 0 ? 'money-expense' : typeof row.difference === 'number' && row.difference > 0 ? 'money-income' : undefined}>
+                            {formatPaymentMoney(row.difference)}
+                          </td>
+                        ) : null}
+                        {showExpenseActions ? (
+                          <td>
+                            {row.action && canWritePayments ? (
+                              <button className="link-button" type="button" disabled={openingExpenseQuickPayment} onClick={(event) => void openExpenseQuickPayment(event, row, index)} aria-label={isStaffPaymentRow ? 'Оплатить сотрудника ' + supplier : 'Оплатить ' + row.item}>
+                                Оплатить
+                              </button>
+                            ) : null}
+                          </td>
                         ) : null}
                       </tr>
                       {breakdownExpanded && breakdownId ? (
                         <tr className="payments-prototype-breakdown-row">
-                          <td colSpan={isEditableExpenseWorksheetPeriod ? 8 : 6}>
+                          <td colSpan={visibleExpenseWorksheetColumns.length}>
                             <section id={breakdownId} className="payments-prototype-breakdown" aria-label={`Состав суммы: ${supplier}, ${row.item}`}>
                               {breakdownState?.value ? (
                                 <div className="payments-prototype-breakdown-summary">
@@ -6421,7 +6470,7 @@ function PaymentsPrototypePanel({
                   })}
                   {expenseRows.length === 0 ? (
                     <tr>
-                      <td colSpan={isEditableExpenseWorksheetPeriod ? 8 : 6}>{expenseWorksheetLoading ? <TableLoadingState label="Загружаем форму выплат" /> : 'Начислений и выплат за выбранный период пока нет.'}</td>
+                      <td colSpan={visibleExpenseWorksheetColumns.length}>{expenseWorksheetLoading ? <TableLoadingState label="Загружаем форму выплат" /> : 'Начислений и выплат за выбранный период пока нет.'}</td>
                     </tr>
                   ) : null}
                   <tr className="payments-prototype-total-row">
@@ -6436,9 +6485,9 @@ function PaymentsPrototypePanel({
                         <td className={expenseDifferenceTotal < 0 ? 'money-expense' : expenseDifferenceTotal > 0 ? 'money-income' : undefined}>
                           {formatPaymentMoney(expenseDifferenceTotal)}
                         </td>
-                        <td />
                       </>
                     ) : null}
+                    {showExpenseActions ? <td /> : null}
                   </tr>
                 </tbody>
               </table>
@@ -7084,7 +7133,7 @@ export function NewExpensePrototypeDialog({
   const availableSuppliers = suppliers.filter((supplier) => Boolean(
     getSupplierAccrualExpenseType(supplier, expenseTypes) && supplier.expenseFundId,
   ))
-  const initialSupplier = availableSuppliers.find((supplier) => supplier.id === editedRecord?.supplierId)
+  const initialSupplier = availableSuppliers.find((supplier) => supplier.id === (editedRecord?.supplierId ?? preset.supplierId))
     ?? availableSuppliers.find((supplier) => supplier.expenseTypeId === presetExpenseType?.id)
     ?? getFirstLinkedSupplier(availableSuppliers, expenseTypes)
   const initialPaymentSource = editedRecord?.expensePaymentSource ?? preset.expensePaymentSource
@@ -7103,7 +7152,7 @@ export function NewExpensePrototypeDialog({
   const [confirmNegativeFundBalance, setConfirmNegativeFundBalance] = useState(false)
   const [serverFundConfirmationRequired, setServerFundConfirmationRequired] = useState(false)
   const [operationDate, setOperationDate] = useState(editedRecord?.operationDate ?? getLocalDateInputValue())
-  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
+  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? preset.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
   const [amount, setAmount] = useState(editedRecord ? String(editedRecord.amount) : preset.amount ? String(preset.amount) : '')
   const [documentNumber, setDocumentNumber] = useState(editedRecord?.documentNumber ?? '')
   const [comment, setComment] = useState(editedRecord?.comment ?? '')
@@ -7356,9 +7405,9 @@ function StaffPaymentPrototypeDialog({
   const presetStaffMember = normalizedPresetName
     ? staffMembers.find((member) => member.fullName.trim().toLocaleLowerCase('ru-RU').includes(normalizedPresetName))
     : null
-  const [staffMemberId, setStaffMemberId] = useState(editedRecord?.staffMemberId ?? presetStaffMember?.id ?? staffMembers[0]?.id ?? '')
+  const [staffMemberId, setStaffMemberId] = useState(editedRecord?.staffMemberId ?? preset.staffMemberId ?? presetStaffMember?.id ?? staffMembers[0]?.id ?? '')
   const [operationDate, setOperationDate] = useState(editedRecord?.operationDate ?? getLocalDateInputValue())
-  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
+  const [accountingMonth, setAccountingMonth] = useState((editedRecord?.accountingMonth ?? preset.accountingMonth ?? getLocalDateInputValue()).slice(0, 7))
   const [amount, setAmount] = useState(editedRecord ? String(editedRecord.amount) : preset.amount ? String(preset.amount) : '')
   const [documentNumber, setDocumentNumber] = useState(editedRecord?.documentNumber ?? '')
   const [comment, setComment] = useState(editedRecord?.comment ?? '')
