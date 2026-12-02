@@ -333,6 +333,8 @@ jobs:
 
       - name: Verify API, frontend and reverse proxy
         run: |
+          docker compose exec -T api pg_dump --version | grep -F 'pg_dump (PostgreSQL) 17.'
+          docker compose exec -T api pg_restore --version | grep -F 'pg_restore (PostgreSQL) 17.'
           curl --fail --silent --show-error --connect-timeout 5 --max-time 20 http://127.0.0.1:5580/health/ready
           curl --fail --silent --show-error --connect-timeout 5 --max-time 20 http://127.0.0.1:55173/health/ready
           curl --fail --silent --show-error --connect-timeout 5 --max-time 20 http://127.0.0.1:55173/ --output /tmp/garagebalance-index.html

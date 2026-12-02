@@ -3,7 +3,7 @@ name: Docker package probe
 on:
   push:
     branches: [fix/dec02-docker-verification]
-    paths: [.github/workflows/docker-package-probe.yml]
+    paths: [backend/GarageBalance.Api/Dockerfile, .github/workflows/docker-package-probe.yml]
 
 permissions:
   contents: read

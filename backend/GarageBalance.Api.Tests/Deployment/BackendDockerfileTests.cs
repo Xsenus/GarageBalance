@@ -23,9 +23,9 @@ public sealed class BackendDockerfileTests
         Assert.Contains("COPY infrastructure/deployment/postgresql-archive-keyring.asc", dockerfile, StringComparison.Ordinal);
         Assert.Contains("sha256sum --check --strict", dockerfile, StringComparison.Ordinal);
         Assert.Contains("https://apt.postgresql.org/pub/repos/apt", dockerfile, StringComparison.Ordinal);
-        Assert.Contains("postgresql-client-17=17.10-1.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
-        Assert.Contains("postgresql-client-common=293.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
-        Assert.Contains("libpq5=18.4-1.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("postgresql-client-17=17.12-1.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("postgresql-client-common=297.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("libpq5=19.0-2.pgdg24.04+1", dockerfile, StringComparison.Ordinal);
         Assert.Contains("mdbtools=1.0.0+dfsg-1.2ubuntu1", dockerfile, StringComparison.Ordinal);
         Assert.Contains("curl=8.5.0-2ubuntu10.16", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("curl=8.5.0-2ubuntu10.15", dockerfile, StringComparison.Ordinal);
