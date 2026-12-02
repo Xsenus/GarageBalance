@@ -1459,6 +1459,9 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           })}
           <p className="report-workbook-comment" role="note">
             По умолчанию части одной квитанции или полной оплаты, в том числе сохранённой ранее, объединены. В режиме отдельных платежей каждая операция показана собственной строкой.
+            <br />
+            Остаток долга после платежа — это начальный долг гаража плюс начисления до конца месяца учёта платежа
+            минус все поступления по гаражу до этой операции включительно. Отрицательный остаток означает переплату.
           </p>
           {renderReportLoadingState(primaryLoading, refreshing)}
           {renderReportError(incomeReportError, incomeReportLoading)}

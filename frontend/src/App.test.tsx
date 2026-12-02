@@ -28561,6 +28561,7 @@ describe('App', () => {
     expect(incomeReportTable).toHaveTextContent('1 500.00')
     expect(within(incomeReportTable).queryByRole('columnheader', { name: 'Время' })).not.toBeInTheDocument()
     expect(incomeReportTable).toHaveTextContent('Остаток долга после платежа')
+    expect(within(reportsPanel).getByRole('note')).toHaveTextContent('Отрицательный остаток означает переплату.')
     expect(incomeReportTable).toHaveTextContent('500.00')
     expect(incomeReportTable).not.toHaveTextContent('Начисление за июнь')
     const incomeGroupingButton = within(reportsPanel).getByRole('button', { name: 'Показать отдельные платежи' })
