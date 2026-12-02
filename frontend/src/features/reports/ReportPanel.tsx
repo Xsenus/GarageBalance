@@ -1152,6 +1152,9 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             to: 'Месяц по',
             actions: renderReportExports('consolidated', downloadConsolidatedReport),
           })}
+          <p className="report-workbook-comment" role="note">
+            Поступления и выплаты относятся к месяцу фактической оплаты.
+          </p>
           {renderReportLoadingState(primaryLoading, refreshing)}
           {renderReportError(consolidatedReportError, consolidatedReportLoading)}
           {renderReportTable(
