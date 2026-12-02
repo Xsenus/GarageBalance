@@ -157,7 +157,8 @@ public sealed partial class FinanceService(
             request.GarageId,
             request.IncomeTypeId,
             request.IrregularPaymentId,
-            request.FeeCampaignId);
+            request.FeeCampaignId,
+            request.AccrualId);
         return new FinancePagedResult<AccrualDto>(page.Items.Select(ToDto).ToList(), page.TotalCount, normalizedOffset, normalizedLimit);
     }
 

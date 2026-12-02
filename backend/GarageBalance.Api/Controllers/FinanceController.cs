@@ -73,9 +73,10 @@ public sealed class FinanceController(
         [FromQuery] Guid? garageId = null,
         [FromQuery] Guid? incomeTypeId = null,
         [FromQuery] Guid? irregularPaymentId = null,
-        [FromQuery] Guid? feeCampaignId = null)
+        [FromQuery] Guid? feeCampaignId = null,
+        [FromQuery] Guid? accrualId = null)
     {
-        return Ok(await financeService.GetAccrualsPageAsync(new AccrualListRequest(monthFrom, monthTo, search, limit, offset, includeCanceled, garageId, incomeTypeId, irregularPaymentId, feeCampaignId), cancellationToken));
+        return Ok(await financeService.GetAccrualsPageAsync(new AccrualListRequest(monthFrom, monthTo, search, limit, offset, includeCanceled, garageId, incomeTypeId, irregularPaymentId, feeCampaignId, accrualId), cancellationToken));
     }
 
     [HttpGet("accruals/due-date-review")]

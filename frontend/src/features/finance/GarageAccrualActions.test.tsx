@@ -29,6 +29,20 @@ describe('GarageAccrualActions', () => {
     expect(action === 'edit' ? props.onEdit : props.onCancel).toHaveBeenCalledWith(record)
   })
 
+  it('looks up the original annual accrual independently of its worksheet display month', async () => {
+    const { props, getAccrualsPage } = setup()
+    const annualAccrual = { ...record, accountingMonth: '2026-02-01', irregularPaymentId: null }
+    props.target.row = { ...row, annualAccrualId: annualAccrual.id, irregularPaymentId: null }
+    getAccrualsPage.mockResolvedValue({ ...page, items: [annualAccrual] })
+    render(<GarageAccrualActions {...props} />)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Редактировать' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Редактировать' }))
+    expect(getAccrualsPage).toHaveBeenCalledWith('test', expect.objectContaining({
+      garageId: 'garage-85', accrualId: annualAccrual.id, monthFrom: undefined, monthTo: undefined,
+    }), expect.any(AbortSignal))
+    expect(props.onEdit).toHaveBeenCalledWith(annualAccrual)
+  })
+
   it('shows a skeleton, reports failure and retries without showing empty data while loading', async () => {
     const { props, getAccrualsPage } = setup()
     let reject!: (error: Error) => void

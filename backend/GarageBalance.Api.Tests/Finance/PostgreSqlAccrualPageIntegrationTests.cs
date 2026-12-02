@@ -41,7 +41,15 @@ public sealed class PostgreSqlAccrualPageIntegrationTests
         Assert.NotEqual(page.Items[0].Id, Assert.Single(next.Items).Id);
         var ordinary = await repository.GetPageAsync(month, month, null, 0, 10, CancellationToken.None,
             garageId: garage.Id, incomeTypeId: income.Id);
-        Assert.Equal(400m, Assert.Single(ordinary.Items).Amount);
+        var sourceAccrual = Assert.Single(ordinary.Items);
+        Assert.Equal(400m, sourceAccrual.Amount);
+        var byId = await repository.GetPageAsync(null, null, null, 0, 10, CancellationToken.None,
+            garageId: garage.Id, incomeTypeId: income.Id, accrualId: sourceAccrual.Id);
+        Assert.Equal(1, byId.TotalCount);
+        Assert.Equal(sourceAccrual.Id, Assert.Single(byId.Items).Id);
+        var foreignId = await repository.GetPageAsync(null, null, null, 0, 10, CancellationToken.None,
+            garageId: otherGarage.Id, incomeTypeId: income.Id, accrualId: sourceAccrual.Id);
+        Assert.Equal(0, foreignId.TotalCount);
         var empty = await repository.GetPageAsync(month, month, null, 0, 10, CancellationToken.None,
             garageId: Guid.NewGuid(), incomeTypeId: income.Id);
         Assert.Empty(empty.Items);

@@ -81,9 +81,14 @@ public sealed class EfAccrualRepository(GarageBalanceDbContext dbContext) : IAcc
         Guid? garageId = null,
         Guid? incomeTypeId = null,
         Guid? irregularPaymentId = null,
-        Guid? feeCampaignId = null)
+        Guid? feeCampaignId = null,
+        Guid? accrualId = null)
     {
         var query = ApplyPeriod(QueryActive(includeCanceled), monthFrom, monthTo);
+        if (accrualId.HasValue)
+        {
+            query = query.Where(accrual => accrual.Id == accrualId.Value);
+        }
         if (garageId.HasValue)
         {
             query = query.Where(accrual => accrual.GarageId == garageId.Value);

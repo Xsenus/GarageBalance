@@ -485,7 +485,8 @@ public sealed record AccrualListRequest(
     Guid? GarageId = null,
     Guid? IncomeTypeId = null,
     Guid? IrregularPaymentId = null,
-    Guid? FeeCampaignId = null);
+    Guid? FeeCampaignId = null,
+    Guid? AccrualId = null);
 
 public sealed record SupplierAccrualListRequest(
     DateOnly? MonthFrom,
