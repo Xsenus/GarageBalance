@@ -313,6 +313,7 @@ public sealed class ReportServiceTests
             "PARITY-BANK-DEPOSIT",
             bankDeposits.Value!.Total);
 
+        await LinkFeeTestAccrualsAsync(database.Context, fixtures.IncomeType, 2000m);
         var feeRequest = new FeeReportRequest(fixtures.IncomeType.Name);
         var fees = await service.GetFeeReportAsync(feeRequest, CancellationToken.None);
         Assert.True(fees.Succeeded);
@@ -2525,6 +2526,26 @@ public sealed class ReportServiceTests
     }
 
     [Fact]
+    public async Task GetFeeReportAsync_ExcludesOrdinaryReceiptsWhenThereAreNoCampaigns()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var fixtures = await database.SeedAsync();
+        var finance = FinanceServiceTestFactory.Create(database.Context);
+        var month = new DateOnly(2026, 6, 1);
+        Assert.True((await finance.CreateIncomeAsync(
+            new CreateIncomeOperationRequest(fixtures.FirstGarage.Id, fixtures.IncomeType.Id, month, month, 200m, null, null),
+            null,
+            CancellationToken.None)).Succeeded);
+
+        var result = await CreateService(database.Context).GetFeeReportAsync(new FeeReportRequest(null), CancellationToken.None);
+
+        Assert.True(result.Succeeded);
+        Assert.Empty(result.Value!.SummaryRows);
+        Assert.Empty(result.Value.GarageRows);
+        Assert.Equal(0m, result.Value.CollectedTotal);
+    }
+
+    [Fact]
     public async Task GetFeeReportAsync_ReturnsSummaryDebtorsAndWritesAudit()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -2538,6 +2559,7 @@ public sealed class ReportServiceTests
         Assert.True(firstAccrual.Succeeded, firstAccrual.ErrorMessage);
         Assert.True(secondAccrual.Succeeded, secondAccrual.ErrorMessage);
         Assert.True(payment.Succeeded, payment.ErrorMessage);
+        await LinkFeeTestAccrualsAsync(database.Context, fixtures.IncomeType, 1000m);
 
         var result = await service.GetFeeReportAsync(
             new FeeReportRequest("член", 10, actorUserId),
@@ -2872,6 +2894,26 @@ public sealed class ReportServiceTests
         Assert.Contains(result.Value.SummaryRows, row => row.IncomeTypeId == secondCampaign.Id);
         Assert.DoesNotContain(result.Value.SummaryRows, row => row.IncomeTypeId == excludedCampaign.Id);
         Assert.DoesNotContain(result.Value.GarageRows, row => row.IncomeTypeId == excludedCampaign.Id);
+    }
+
+    private static async Task LinkFeeTestAccrualsAsync(GarageBalanceDbContext context, IncomeType incomeType, decimal target)
+    {
+        var campaign = new FeeCampaign
+        {
+            Name = incomeType.Name,
+            IncomeType = incomeType,
+            TargetAmount = target,
+            ContributionAmount = 500m,
+            StartsOn = new DateOnly(2026, 6, 1),
+            AppliesToAllGarages = true
+        };
+        context.FeeCampaigns.Add(campaign);
+        foreach (var accrual in await context.Accruals.Where(item => item.IncomeTypeId == incomeType.Id).ToListAsync())
+        {
+            accrual.FeeCampaign = campaign;
+        }
+
+        await context.SaveChangesAsync();
     }
 
     private static Accrual CreateFeeAccrual(FeeCampaign campaign, Garage garage, IncomeType incomeType, decimal amount) =>
@@ -3282,6 +3324,8 @@ public sealed class ReportServiceTests
         await finance.CreateIncomeAsync(new CreateIncomeOperationRequest(fixtures.FirstGarage.Id, fixtures.IncomeType.Id, new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 1), 200m, "PKO-1", "Частичная оплата"), null, CancellationToken.None);
         await finance.CreateIncomeAsync(new CreateIncomeOperationRequest(fixtures.SecondGarage.Id, fixtures.IncomeType.Id, new DateOnly(2026, 6, 11), new DateOnly(2026, 6, 1), 500m, "PKO-2", "Полная оплата"), null, CancellationToken.None);
 
+        await LinkFeeTestAccrualsAsync(database.Context, fixtures.IncomeType, 1000m);
+
         var result = await service.ExportFeeReportXlsxAsync(
             new FeeReportRequest("член", ActorUserId: actorUserId),
             CancellationToken.None);
@@ -3312,6 +3356,8 @@ public sealed class ReportServiceTests
         var service = CreateService(database.Context);
         await finance.CreateAccrualAsync(new CreateAccrualRequest(fixtures.FirstGarage.Id, fixtures.IncomeType.Id, new DateOnly(2026, 6, 1), 500m, "manual", "Сбор"), null, CancellationToken.None);
         await finance.CreateIncomeAsync(new CreateIncomeOperationRequest(fixtures.FirstGarage.Id, fixtures.IncomeType.Id, new DateOnly(2026, 6, 10), new DateOnly(2026, 6, 1), 200m, "PKO-1", "Частичная оплата"), null, CancellationToken.None);
+
+        await LinkFeeTestAccrualsAsync(database.Context, fixtures.IncomeType, 500m);
 
         var result = await service.ExportFeeReportPdfAsync(
             new FeeReportRequest("член"),

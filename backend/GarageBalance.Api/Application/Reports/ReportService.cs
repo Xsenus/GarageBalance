@@ -1054,13 +1054,11 @@ public sealed class ReportService(
             .Distinct()
             .ToHashSet() ?? [];
         var campaigns = (await feeReportQuery.GetActiveCampaignsAsync(cancellationToken)).ToList();
-        var hasFeeCampaigns = campaigns.Count > 0;
-
-        if (hasFeeCampaigns && selectedFeeEntryIds.Count > 0)
+        if (selectedFeeEntryIds.Count > 0)
         {
             campaigns = campaigns.Where(campaign => selectedFeeEntryIds.Contains(campaign.Id)).ToList();
         }
-        else if (hasFeeCampaigns && !string.IsNullOrWhiteSpace(variation))
+        else if (!string.IsNullOrWhiteSpace(variation))
         {
             var normalizedVariation = variation.ToUpperInvariant();
             campaigns = campaigns
@@ -1071,39 +1069,14 @@ public sealed class ReportService(
                 .ToList();
         }
 
-        var incomeTypes = hasFeeCampaigns
-            ? new List<IncomeType>()
-            : (await feeReportQuery.GetActiveIncomeTypesAsync(cancellationToken)).ToList();
-
-        if (!hasFeeCampaigns && selectedFeeEntryIds.Count > 0)
-        {
-            incomeTypes = incomeTypes.Where(incomeType => selectedFeeEntryIds.Contains(incomeType.Id)).ToList();
-        }
-        else if (!hasFeeCampaigns && !string.IsNullOrWhiteSpace(variation))
-        {
-            var normalizedVariation = variation.ToUpperInvariant();
-            incomeTypes = incomeTypes
-                .Where(incomeType => incomeType.Name.ToUpperInvariant().Contains(normalizedVariation, StringComparison.Ordinal))
-                .ToList();
-        }
-
-        var feeEntries = hasFeeCampaigns
-            ? campaigns
-                .Select(campaign => (
-                    Id: campaign.Id,
-                    campaign.Name,
-                    Goal: string.IsNullOrWhiteSpace(campaign.Goal) ? BuildFeeGoal(campaign.Name) : campaign.Goal.Trim(),
-                    TargetAmount: (decimal?)campaign.TargetAmount))
-                .OrderBy(entry => entry.Name)
-                .ToList()
-            : incomeTypes
-                .Select(incomeType => (
-                    Id: incomeType.Id,
-                    incomeType.Name,
-                    Goal: BuildFeeGoal(incomeType.Name),
-                    TargetAmount: (decimal?)null))
-                .OrderBy(entry => entry.Name)
-                .ToList();
+        var feeEntries = campaigns
+            .Select(campaign => (
+                Id: campaign.Id,
+                campaign.Name,
+                Goal: string.IsNullOrWhiteSpace(campaign.Goal) ? BuildFeeGoal(campaign.Name) : campaign.Goal.Trim(),
+                TargetAmount: campaign.TargetAmount))
+            .OrderBy(entry => entry.Name)
+            .ToList();
 
         if (feeEntries.Count == 0)
         {
@@ -1117,24 +1090,15 @@ public sealed class ReportService(
         int? limit = request.Limit is > 0 ? NormalizeReportLimit(request.Limit.Value) : null;
         var feeData = await feeReportQuery.GetFeeReportPageAsync(
             feeEntryIds,
-            hasFeeCampaigns,
+            useFeeCampaigns: true,
             sort,
             offset,
             limit,
             cancellationToken);
 
         var summaryRows = feeEntries
-            .Select(entry =>
-            {
-                feeData.AccrualTotals.TryGetValue(entry.Id, out var accrued);
-                feeData.CollectedTotals.TryGetValue(entry.Id, out var collected);
-                return new FeeReportSummaryRowDto(entry.Id, entry.Name, entry.Goal, entry.TargetAmount ?? accrued, collected);
-            })
-            .Where(row =>
-                hasFeeCampaigns ||
-                row.FeeAmount != 0 ||
-                row.Collected != 0 ||
-                !string.IsNullOrWhiteSpace(variation))
+            .Select(entry => new FeeReportSummaryRowDto(
+                entry.Id, entry.Name, entry.Goal, entry.TargetAmount, feeData.CollectedTotals.GetValueOrDefault(entry.Id)))
             .ToList();
 
         var feeGarageRows = feeData.GarageRows
