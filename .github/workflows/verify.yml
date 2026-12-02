@@ -320,7 +320,10 @@ jobs:
           docker compose config --quiet
           build_log="$RUNNER_TEMP/garagebalance-compose-build.log"
           if ! docker compose build 2>&1 | tee "$build_log"; then
-            error_line="$(grep -Ei 'failed to solve:|failed to resolve|^ERROR:|toomanyrequests' "$build_log" | tail -1 || true)"
+            error_line="$(grep -E '(^|[[:space:]])E: ' "$build_log" | tail -1 || true)"
+            if [ -z "$error_line" ]; then
+              error_line="$(grep -Ei 'failed to solve:|failed to resolve|^ERROR:|toomanyrequests' "$build_log" | tail -1 || true)"
+            fi
             # Registry errors can include signed URLs. Keep their query strings out of annotations.
             error_line="$(printf '%s' "$error_line" | sed -E 's@([[:alnum:]/._:-]+)\?[^[:space:]"]+@\1?[redacted]@g')"
             error_line="${error_line//%/%25}"
