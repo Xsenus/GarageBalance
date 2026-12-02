@@ -103,6 +103,7 @@ export type FinancePagedResult<TItem> = {
 }
 
 export type FinancePageParams = {
+  accrualId?: string
   incomeTypeId?: string
   irregularPaymentId?: string
   feeCampaignId?: string
@@ -1112,6 +1113,7 @@ export const financeApi: FinanceClient = {
   },
   getAccrualsPage(accessToken, params = {}, signal) {
     return requestJson(accessToken, withQuery('/api/finance/accruals/page', {
+      accrualId: params.accrualId,
       garageId: params.garageId,
       incomeTypeId: params.incomeTypeId,
       irregularPaymentId: params.irregularPaymentId,

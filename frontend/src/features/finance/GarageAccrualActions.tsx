@@ -37,18 +37,22 @@ export function GarageAccrualActions({ target, accessToken, financeClient, canWr
     if (!action || !canWrite) return
     const controller = new AbortController()
     const request = ++requestRef.current
+    const annualAccrualId = target.row.annualAccrualId
+    const month = annualAccrualId ? undefined : `${target.row.month}-01`
     void financeClient.getAccrualsPage(accessToken, {
       garageId: target.garageId,
       incomeTypeId: target.row.incomeTypeId ?? undefined,
       irregularPaymentId: target.row.irregularPaymentId ?? undefined,
       feeCampaignId: target.row.feeCampaignId ?? undefined,
-      monthFrom: `${target.row.month}-01`,
-      monthTo: `${target.row.month}-01`,
+      accrualId: annualAccrualId ?? undefined,
+      monthFrom: month,
+      monthTo: month,
       includeCanceled: false,
       ...page,
     }, controller.signal).then((result) => {
       if (controller.signal.aborted || request !== requestRef.current) return
       setRecords(result.items.filter((record) => record.garageId === target.garageId && record.incomeTypeId === target.row.incomeTypeId
+        && (!annualAccrualId || record.id === annualAccrualId)
         && (record.irregularPaymentId ?? null) === (target.row.irregularPaymentId ?? null)
         && (record.feeCampaignId ?? null) === (target.row.feeCampaignId ?? null)))
       setTotalCount(result.totalCount)

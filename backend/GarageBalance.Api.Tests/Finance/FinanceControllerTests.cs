@@ -126,7 +126,9 @@ public sealed partial class FinanceControllerTests
         var incomeTypeId = Guid.NewGuid();
         var irregularPaymentId = Guid.NewGuid();
         var feeCampaignId = Guid.NewGuid();
-        await controller.GetAccrualsPage(null, null, "12", 20, 30, CancellationToken.None, true, garageId, incomeTypeId, irregularPaymentId, feeCampaignId);
+        var accrualId = Guid.NewGuid();
+        await controller.GetAccrualsPage(null, null, "12", 20, 30, CancellationToken.None, true, garageId, incomeTypeId, irregularPaymentId, feeCampaignId, accrualId);
+        Assert.Equal(accrualId, service.LastAccrualListRequest?.AccrualId);
         Assert.Equal(20, service.LastAccrualListRequest?.Offset);
         Assert.Equal(30, service.LastAccrualListRequest?.Limit);
         Assert.True(service.LastAccrualListRequest?.IncludeCanceled);
