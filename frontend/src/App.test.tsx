@@ -28652,6 +28652,10 @@ describe('App', () => {
     const feeDebtorsTable = within(reportsPanel).getByRole('table', { name: 'Должники по сбору' })
     expect(feeDebtorsTable).toHaveTextContent('12')
     expect(feeDebtorsTable).toHaveTextContent('800.00')
+    await user.click(within(reportsPanel).getByRole('button', { name: 'Назад к отчёту по сборам' }))
+    expect(feeSummaryTable).toBeInTheDocument()
+    expect(showFeeDebtorsButton).toHaveAttribute('aria-expanded', 'false')
+    expect(within(reportsPanel).getByLabelText('Выбранные вариации сборов')).toHaveTextContent('Членский взнос')
 
     await openReportTab(user, reportsPanel, 'Изменение фондов')
     expect(within(reportsPanel).getByText('Отчёт по изменению фондов')).toBeInTheDocument()
