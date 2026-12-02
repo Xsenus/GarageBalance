@@ -28018,8 +28018,9 @@ describe('App', () => {
     expect(trigger).toHaveFocus()
     await user.keyboard('{Enter}')
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
-    await user.click(trigger)
+    await user.click(within(panel).getByRole('button', { name: 'Свернуть фильтры' }))
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(trigger).toHaveFocus()
   })
 
   it('restores and saves the resizable garage filter panel and loads the full browse list on focus', async () => {

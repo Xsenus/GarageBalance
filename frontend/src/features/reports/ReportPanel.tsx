@@ -427,10 +427,11 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
   useEscapeKey(garageQuickListEditor !== null && !garageQuickListSaving, () => setGarageQuickListEditor(null))
   useEscapeKey(garageQuickListDeleteTarget !== null && !garageQuickListSaving, () => setGarageQuickListDeleteTarget(null))
   const garageFiltersRef = useCloseOnOutsidePointer<HTMLDetailsElement>(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, setGarageFiltersOpen)
-  useEscapeKey(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, () => {
+  function closeGarageFilters() {
     setGarageFiltersOpen(false)
     garageFiltersRef.current?.querySelector('summary')?.focus()
-  })
+  }
+  useEscapeKey(garageFiltersOpen && !garageQuickListEditor && !garageQuickListDeleteTarget, closeGarageFilters)
 
   const reportQueryCriteria = {
     consolidated: [monthlyFilters.consolidated, reportSorts.consolidated],
@@ -1256,6 +1257,11 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
                     '--report-garage-filter-panel-height': `${garageFilterPanelSize.height}px`,
                   } as CSSProperties}
                 >
+                    <div className="report-garage-filter-actions">
+                      <button className="link-button" type="button" onClick={closeGarageFilters}>
+                        Свернуть фильтры
+                      </button>
+                    </div>
                     <div className="report-garage-quick-lists" aria-label="Быстрые списки гаражей">
                       <label>
                         <span>Личный список</span>
