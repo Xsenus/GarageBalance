@@ -9151,6 +9151,10 @@ button.operation-row:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.report-workbook-row--group-start > span {
+  border-top: 2px solid #475569;
+}
+
 .report-workbook-row--header > span {
   background: #f8fafc;
   font-weight: 800;

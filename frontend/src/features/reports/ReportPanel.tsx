@@ -1046,6 +1046,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     footer?: Array<ReactNode>,
     sortOptions?: { tab: ReportWorkbookTab; disabled?: boolean; totalCount?: number },
     emptyMessage?: string,
+    groupStartRows?: ReadonlySet<number>,
   ) {
     if (reportPeriodError) return null
     const normalizedColumns = columns.map((column) => typeof column === 'string' ? { label: column } : column)
@@ -1088,7 +1089,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             })}
           </div>
           {rows.map((row, rowIndex) => (
-            <div className="report-workbook-row" role="row" style={{ '--report-columns': normalizedColumns.length } as CSSProperties} key={`${ariaLabel}-${rowIndex}`}>
+            <div className={groupStartRows?.has(rowIndex) ? 'report-workbook-row report-workbook-row--group-start' : 'report-workbook-row'} role="row" style={{ '--report-columns': normalizedColumns.length } as CSSProperties} key={`${ariaLabel}-${rowIndex}`}>
               {row.map((cell, cellIndex) => <span role="cell" key={`${ariaLabel}-${rowIndex}-${cellIndex}`}>{cell}</span>)}
             </div>
           ))}
@@ -1113,10 +1114,14 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
     if (activeReportTab === 'dailyServices' || activeReportTab === 'serviceDebt') return <ReportWorkbookSheet title={activeReportTab === 'serviceDebt' ? 'Задолженность' : 'Оплата по услугам'}><ServiceReportPanel key={`${activeReportTab}-${auth.accessToken}`} kind={activeReportTab === 'serviceDebt' ? 'debt' : 'payments'} accessToken={auth.accessToken} canRead={auth.user.permissions.includes('reports.read')} dictionaryClient={dictionaryClient} initialQuery={activeReportTab === 'serviceDebt' ? serviceDebtQuery : servicePaymentQuery} onQueryChange={activeReportTab === 'serviceDebt' ? setServiceDebtQuery : setServicePaymentQuery} initialSelectedGarage={activeReportTab === 'serviceDebt' ? debtSelectedGarage : paymentSelectedGarage} onSelectedGarageChange={activeReportTab === 'serviceDebt' ? setDebtSelectedGarage : setPaymentSelectedGarage} /></ReportWorkbookSheet>
     if (activeReportTab === 'consolidated') {
       const [report, primaryLoading, refreshing] = getReportView(consolidatedReport, consolidatedReportLoading, consolidatedReportError)
+      const monthStartRows = new Set<number>()
+      let rowOffset = 0
       const reportRows = (report?.monthlyRows ?? []).flatMap((month) => {
+        if (rowOffset > 0) monthStartRows.add(rowOffset)
         const incomeRows = month.incomeBreakdown ?? []
         const expenseRows = month.expenseBreakdown ?? []
         const detailCount = Math.max(incomeRows.length, expenseRows.length)
+        rowOffset += detailCount + 1
         const details = Array.from({ length: detailCount }, (_, index) => {
           const incomeRow = incomeRows[index]
           const expenseRow = expenseRows[index]
@@ -1161,6 +1166,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
             undefined,
             { tab: 'consolidated', disabled: consolidatedReportLoading },
             primaryLoading || consolidatedReportError ? undefined : 'Данных за период нет',
+            monthStartRows,
           )}
         </ReportWorkbookSheet>
       )
