@@ -1074,7 +1074,9 @@ public sealed partial class FinanceServiceTests
         var department = new StaffDepartment { Name = "Тестовый отдел" };
         var staffMember = new StaffMember
         {
-            FullName = "Тестовый сотрудник", Department = department, Rate = 10000m,
+            FullName = "Тестовый сотрудник",
+            Department = department,
+            Rate = 10000m,
             CreatedAtUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)
         };
         database.Context.AddRange(department, staffMember);

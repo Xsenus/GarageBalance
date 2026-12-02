@@ -3562,7 +3562,10 @@ public sealed partial class FinanceService(
         {
             staffMemberRepository.AddSalaryRatePeriod(new StaffSalaryRatePeriod
             {
-                StaffMemberId = staffMemberId, EffectiveFrom = month, IsMonthOverride = true, Rate = amount
+                StaffMemberId = staffMemberId,
+                EffectiveFrom = month,
+                IsMonthOverride = true,
+                Rate = amount
             });
         }
         else

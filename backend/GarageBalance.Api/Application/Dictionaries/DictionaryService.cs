@@ -1033,8 +1033,12 @@ public sealed class DictionaryService(
 
             result.Add(new SupplierServiceAssignment
             {
-                SupplierService = service, SupplierServiceId = service.Id, ExpenseType = type, ExpenseTypeId = type.Id,
-                ExpenseFund = fund, ExpenseFundId = fund.Id
+                SupplierService = service,
+                SupplierServiceId = service.Id,
+                ExpenseType = type,
+                ExpenseTypeId = type.Id,
+                ExpenseFund = fund,
+                ExpenseFundId = fund.Id
             });
         }
 

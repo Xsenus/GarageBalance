@@ -338,18 +338,29 @@ public sealed class ReportServiceTests
         database.Context.FinancialOperations.AddRange(
             new FinancialOperation
             {
-                OperationKind = FinancialOperationKinds.Income, OperationDate = month, AccountingMonth = month,
-                IncomeType = fixtures.IncomeType, Garage = fixtures.FirstGarage, Amount = 500m
+                OperationKind = FinancialOperationKinds.Income,
+                OperationDate = month,
+                AccountingMonth = month,
+                IncomeType = fixtures.IncomeType,
+                Garage = fixtures.FirstGarage,
+                Amount = 500m
             },
             new FinancialOperation
             {
-                OperationKind = FinancialOperationKinds.Expense, OperationDate = month, AccountingMonth = month,
-                ExpenseType = fixtures.ExpenseType, Supplier = fixtures.Supplier, Amount = 100m
+                OperationKind = FinancialOperationKinds.Expense,
+                OperationDate = month,
+                AccountingMonth = month,
+                ExpenseType = fixtures.ExpenseType,
+                Supplier = fixtures.Supplier,
+                Amount = 100m
             },
             new FinancialOperation
             {
-                OperationKind = FinancialOperationKinds.Expense, OperationDate = month, AccountingMonth = month,
-                ExpenseType = new ExpenseType { Name = "Отдельная статья" }, Amount = 200m
+                OperationKind = FinancialOperationKinds.Expense,
+                OperationDate = month,
+                AccountingMonth = month,
+                ExpenseType = new ExpenseType { Name = "Отдельная статья" },
+                Amount = 200m
             });
         await database.Context.SaveChangesAsync();
         var result = await CreateService(database.Context).GetConsolidatedReportAsync(
@@ -2183,18 +2194,26 @@ public sealed class ReportServiceTests
         var timestamp = new DateTimeOffset(2046, 6, 1, 12, 0, 0, TimeSpan.Zero);
         var manual = new FundOperation
         {
-            Fund = fund, Amount = 123m, OperationKind = FundOperationKinds.Deposit,
-            CreatedAtUtc = timestamp, Reason = "Ручное пополнение"
+            Fund = fund,
+            Amount = 123m,
+            OperationKind = FundOperationKinds.Deposit,
+            CreatedAtUtc = timestamp,
+            Reason = "Ручное пополнение"
         };
         var automatic = new FundOperation
         {
-            Fund = fund, Amount = 80m, OperationKind = FundOperationKinds.Withdraw,
-            CreatedAtUtc = timestamp, Reason = "Корректировка остатка счёта"
+            Fund = fund,
+            Amount = 80m,
+            OperationKind = FundOperationKinds.Withdraw,
+            CreatedAtUtc = timestamp,
+            Reason = "Корректировка остатка счёта"
         };
         context.AddRange(manual, automatic, new GarageBalance.Api.Domain.Audit.AuditEvent
         {
-            Action = "fund.operation_deposited", EntityType = "fund_operation",
-            EntityId = manual.Id.ToString(), Summary = "Пополнение из формы «Фонды»"
+            Action = "fund.operation_deposited",
+            EntityType = "fund_operation",
+            EntityId = manual.Id.ToString(),
+            Summary = "Пополнение из формы «Фонды»"
         });
         await context.SaveChangesAsync();
         var service = CreateService(context);
