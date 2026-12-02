@@ -8646,6 +8646,15 @@ button.operation-row:focus-visible {
   resize: both;
 }
 
+.report-garage-filter-actions {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: flex-end;
+  background: #fff;
+}
+
 .report-garage-filter-panel .payments-prototype-search-results {
   position: static;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
