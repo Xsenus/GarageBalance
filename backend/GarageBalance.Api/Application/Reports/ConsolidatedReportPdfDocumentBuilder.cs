@@ -78,56 +78,47 @@ internal static class ConsolidatedReportPdfDocumentBuilder
     {
         table.ColumnsDefinition(columns =>
         {
-            columns.RelativeColumn(3.4f);
-            columns.ConstantColumn(86);
-            columns.RelativeColumn(3.4f);
-            columns.ConstantColumn(86);
+            columns.ConstantColumn(100);
+            columns.RelativeColumn();
+            columns.ConstantColumn(100);
         });
 
         table.Header(header =>
         {
             header.Cell()
-                .ColumnSpan(4)
+                .ColumnSpan(3)
                 .Element(MonthHeaderCell)
                 .Text($"Месяц: {month.AccountingMonth:MM.yyyy}")
                 .Bold()
                 .FontSize(10)
                 .FontColor(Colors.White);
 
-            AddHeaderCell(header, "Наименование поступления");
             AddHeaderCell(header, "Поступления, руб.");
-            AddHeaderCell(header, "Наименование выплаты");
+            AddHeaderCell(header, "Услуга");
             AddHeaderCell(header, "Выплаты, руб.");
         });
 
-        var incomeRows = month.IncomeBreakdown ?? [];
-        var expenseRows = month.ExpenseBreakdown ?? [];
-        var rowCount = Math.Max(incomeRows.Count, expenseRows.Count);
-        if (rowCount == 0)
+        var flows = ConsolidatedServiceFlows.ForMonth(month);
+        if (flows.Count == 0)
         {
-            AddBodyCell(table, "Нет поступлений", false);
             AddBodyCell(table, string.Empty, true);
-            AddBodyCell(table, "Нет выплат", false);
+            AddBodyCell(table, "Нет поступлений и выплат", false);
             AddBodyCell(table, string.Empty, true);
-        }
-        else
-        {
-            for (var index = 0; index < rowCount; index++)
-            {
-                AddBodyCell(table, index < incomeRows.Count ? incomeRows[index].Name : string.Empty, false);
-                AddBodyCell(table, index < incomeRows.Count ? MoneyFormatting.Format(incomeRows[index].Amount) : string.Empty, true);
-                AddBodyCell(table, index < expenseRows.Count ? expenseRows[index].Name : string.Empty, false);
-                AddBodyCell(table, index < expenseRows.Count ? MoneyFormatting.Format(expenseRows[index].Amount) : string.Empty, true);
-            }
         }
 
-        AddTotalCell(table, "ИТОГО");
+        foreach (var flow in flows)
+        {
+            AddBodyCell(table, flow.Income.HasValue ? MoneyFormatting.Format(flow.Income.Value) : string.Empty, true);
+            AddBodyCell(table, flow.ServiceName, false);
+            AddBodyCell(table, flow.Expense.HasValue ? MoneyFormatting.Format(flow.Expense.Value) : string.Empty, true);
+        }
+
         AddTotalCell(table, MoneyFormatting.Format(month.IncomeTotal), true);
         AddTotalCell(table, "ИТОГО");
         AddTotalCell(table, MoneyFormatting.Format(month.ExpenseTotal), true);
 
         table.Cell()
-            .ColumnSpan(4)
+            .ColumnSpan(3)
             .Element(SummaryCell)
             .Row(row =>
             {

@@ -30,6 +30,7 @@ export type MonthlyReportRowDto = {
   bankBalanceClosing: number
   incomeBreakdown: NamedAmountTotalDto[]
   expenseBreakdown: NamedAmountTotalDto[]
+  serviceRows?: { serviceName: string; income: number | null; expense: number | null }[]
 }
 
 export type GarageReportRowDto = {

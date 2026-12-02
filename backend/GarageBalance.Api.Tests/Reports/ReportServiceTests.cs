@@ -328,6 +328,39 @@ public sealed class ReportServiceTests
     }
 
     [Fact]
+    public async Task ConsolidatedServiceFlowsPairAUniqueSharedFundAndLeaveUnrelatedRowsSeparate()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var fixtures = await database.SeedAsync();
+        fixtures.IncomeType.DestinationFundId = fixtures.ExpenseFund.Id;
+        var month = new DateOnly(2026, 6, 1);
+        database.Context.FinancialOperations.AddRange(
+            new FinancialOperation
+            {
+                OperationKind = FinancialOperationKinds.Income, OperationDate = month, AccountingMonth = month,
+                IncomeType = fixtures.IncomeType, Garage = fixtures.FirstGarage, Amount = 500m
+            },
+            new FinancialOperation
+            {
+                OperationKind = FinancialOperationKinds.Expense, OperationDate = month, AccountingMonth = month,
+                ExpenseType = fixtures.ExpenseType, Supplier = fixtures.Supplier, Amount = 100m
+            },
+            new FinancialOperation
+            {
+                OperationKind = FinancialOperationKinds.Expense, OperationDate = month, AccountingMonth = month,
+                ExpenseType = new ExpenseType { Name = "Отдельная статья" }, Amount = 200m
+            });
+        await database.Context.SaveChangesAsync();
+        var result = await CreateService(database.Context).GetConsolidatedReportAsync(
+            new ConsolidatedReportRequest(month, month, null), CancellationToken.None);
+        var flows = Assert.Single(result.Value!.MonthlyRows).ServiceRows!;
+
+        Assert.Equal(2, flows.Count);
+        Assert.Contains(new ConsolidatedServiceFlowDto(fixtures.IncomeType.Name, 500m, 100m), flows);
+        Assert.Contains(new ConsolidatedServiceFlowDto("Отдельная статья", null, 200m), flows);
+    }
+
+    [Fact]
     public async Task GetConsolidatedReportAsync_ReturnsCompleteServerBreakdownsBeyondLegacyPageLimit()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -951,7 +984,7 @@ public sealed class ReportServiceTests
         Assert.Equal("garagebalance-consolidated-20260601-20260601.xlsx", result.Value!.FileName);
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", result.Value.ContentType);
         AssertWorkbookContains(result.Value.Content, "Консолидированный");
-        AssertWorkbookContains(result.Value.Content, "Наименование");
+        AssertWorkbookContains(result.Value.Content, "Услуга");
         AssertWorkbookContains(result.Value.Content, "На начало месяца");
         AssertWorkbookContains(result.Value.Content, "На конец месяца");
         AssertWorkbookContains(result.Value.Content, "06.2026");
@@ -975,7 +1008,7 @@ public sealed class ReportServiceTests
         var pdfText = ReadPdfText(result.Value.Content);
         Assert.Contains("Консолидированный отчёт", pdfText);
         Assert.Contains("06.2026", pdfText);
-        Assert.Contains("Наименование поступления", pdfText);
+        Assert.Contains("Услуга", pdfText);
         Assert.Contains("Остаток по счёту на начало", pdfText);
         Assert.Contains("Членский взнос", pdfText);
         AssertPdfIsLandscape(result.Value.Content);

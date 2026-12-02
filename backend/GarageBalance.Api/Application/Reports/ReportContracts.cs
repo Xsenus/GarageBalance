@@ -115,6 +115,8 @@ public sealed record NamedAmountTotalDto(
     string Name,
     decimal Amount);
 
+public sealed record ConsolidatedServiceFlowDto(string ServiceName, decimal? Income, decimal? Expense);
+
 public sealed record MonthlyReportRowDto(
     DateOnly AccountingMonth,
     decimal IncomeTotal,
@@ -128,7 +130,8 @@ public sealed record MonthlyReportRowDto(
     decimal BankBalanceOpening = 0m,
     decimal BankBalanceClosing = 0m,
     IReadOnlyList<NamedAmountTotalDto>? IncomeBreakdown = null,
-    IReadOnlyList<NamedAmountTotalDto>? ExpenseBreakdown = null);
+    IReadOnlyList<NamedAmountTotalDto>? ExpenseBreakdown = null,
+    IReadOnlyList<ConsolidatedServiceFlowDto>? ServiceRows = null);
 
 public sealed record GarageReportRowDto(
     Guid GarageId,
