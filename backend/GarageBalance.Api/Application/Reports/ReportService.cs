@@ -1438,11 +1438,11 @@ public sealed class ReportService(
             [
                 new XlsxSheet(
                     "Выплаты",
-                    ["Тип", "Дата", "Месяц учета", "Поставщик или сотрудник", "Услуга", "Начислено", "Выплачено", "Разница", "Документ", "Комментарий"],
+                    ["Тип", "Даты выплат", "Месяц учёта", "Поставщик или сотрудник", "Услуга", "Начислено", "Выплачено", "Разница", "Документ", "Комментарий"],
                     report.Rows.Select(row => (IReadOnlyList<XlsxCell>)
                     [
                         XlsxCell.Text(FormatExpenseRowType(row.RowType)),
-                        XlsxCell.Text(row.Date.ToString("dd.MM.yyyy")),
+                        XlsxCell.Text(FormatExpensePaymentDates(row)),
                         XlsxCell.Text(row.AccountingMonth.ToString("yyyy-MM")),
                         XlsxCell.Text(row.SupplierName),
                         XlsxCell.Text(row.ExpenseTypeName),
@@ -1503,13 +1503,13 @@ public sealed class ReportService(
                 new(
                     null,
                     [
-                        new("Тип", 0.8f), new("Дата", 0.8f, false, true), new("Месяц", 0.7f, false, true), new("Поставщик / сотрудник", 1.7f),
+                        new("Тип", 0.8f), new("Даты выплат", 1.45f), new("Месяц учёта", 0.85f), new("Поставщик / сотрудник", 1.7f),
                         new("Услуга", 1.5f), new("Начислено", 0.9f, true), new("Выплачено", 0.9f, true),
                         new("Разница", 0.9f, true), new("Документ", 1), new("Комментарий", 1.5f)
                     ],
                     report.Rows.Select(row => (IReadOnlyList<string>)[
                         FormatExpenseRowType(row.RowType),
-                        row.Date.ToString("dd.MM.yyyy"),
+                        FormatExpensePaymentDates(row),
                         row.AccountingMonth.ToString("MM.yyyy"),
                         row.SupplierName,
                         row.ExpenseTypeName,
@@ -1867,6 +1867,18 @@ public sealed class ReportService(
             ExpenseReportPaymentRows => "Выплата",
             _ => rowType
         };
+    }
+
+    private static string FormatExpensePaymentDates(ExpenseReportRowDto row)
+    {
+        if (row.FirstPaymentDate is not { } firstDate)
+        {
+            return string.Empty;
+        }
+
+        return row.LastPaymentDate is { } lastDate && firstDate != lastDate
+            ? $"{firstDate:dd.MM.yyyy} – {lastDate:dd.MM.yyyy}"
+            : firstDate.ToString("dd.MM.yyyy");
     }
 
     private static string FormatFundOperationKind(string operationKind)

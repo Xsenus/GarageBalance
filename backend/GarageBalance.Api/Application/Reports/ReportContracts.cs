@@ -232,7 +232,9 @@ public sealed record ExpenseReportRowDto(
     string? DocumentNumber,
     string? Comment,
     Guid? StaffMemberId = null,
-    string CounterpartyKind = "supplier");
+    string CounterpartyKind = "supplier",
+    DateOnly? FirstPaymentDate = null,
+    DateOnly? LastPaymentDate = null);
 
 public sealed record FundChangeReportDto(
     DateOnly DateFrom,
