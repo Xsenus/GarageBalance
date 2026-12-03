@@ -1378,7 +1378,9 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
       const [report, primaryLoading, refreshing] = getReportView(payoutReport, payoutReportLoading, payoutReportError)
       const reportRows = report?.rows.map((row) => [
         formatMonth(row.accountingMonth),
-        row.rowType === 'payments' ? formatDateOnly(row.date) : '',
+        row.firstPaymentDate && row.lastPaymentDate && row.firstPaymentDate !== row.lastPaymentDate
+          ? `${formatDateOnly(row.firstPaymentDate)} – ${formatDateOnly(row.lastPaymentDate)}`
+          : formatDateOnly(row.firstPaymentDate ?? ''),
         row.expenseTypeName,
         row.supplierName,
         formatMoney(row.accrualAmount),
@@ -1410,7 +1412,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           {renderReportLoadingState(primaryLoading, refreshing)}
           <p className="report-workbook-comment" role="note">
             Период фильтрует начисления по месяцу учёта, а выплаты — по дате перечисления.
-            Поэтому здесь может появиться выплата за предыдущий месяц.
+            Поэтому здесь может появиться выплата за предыдущий месяц. Диапазон дат показывает первую и последнюю выплаты в строке.
           </p>
           {renderReportError(payoutReportError, payoutReportLoading)}
           <div className="report-workbook-summary-row">
@@ -1420,7 +1422,7 @@ export function ReportPanel({ auth, dictionaryClient, reportClient, fundsClient 
           </div>
           {renderReportTable(
             'Отчет по выплатам',
-            [{ label: 'Месяц учёта', sortField: 'accountingMonth' }, 'Дата выплаты', { label: 'Услуга', sortField: 'expenseTypeName' }, { label: 'Поставщик/сотрудник', sortField: 'supplierName' }, { label: 'Начисления', sortField: 'accrualAmount' }, { label: 'Выплаты', sortField: 'expenseAmount' }, { label: 'Разница', sortField: 'difference' }],
+            [{ label: 'Месяц учёта', sortField: 'accountingMonth' }, 'Даты выплат', { label: 'Услуга', sortField: 'expenseTypeName' }, { label: 'Поставщик/сотрудник', sortField: 'supplierName' }, { label: 'Начисления', sortField: 'accrualAmount' }, { label: 'Выплаты', sortField: 'expenseAmount' }, { label: 'Разница', sortField: 'difference' }],
             reportRows,
             report ? ['ИТОГО', '', '', '', formatMoney(report.accrualTotal), formatMoney(report.expenseTotal), formatMoney(report.difference)] : undefined,
             { tab: 'payouts', disabled: payoutReportLoading, totalCount: report?.rowCount },

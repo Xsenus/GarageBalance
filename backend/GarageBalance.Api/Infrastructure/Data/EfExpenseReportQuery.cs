@@ -267,7 +267,9 @@ public sealed class EfExpenseReportQuery(
                 operation.Amount,
                 -operation.Amount,
                 operation.DocumentNumber,
-                operation.Comment)));
+                operation.Comment,
+                FirstPaymentDate: operation.OperationDate,
+                LastPaymentDate: operation.OperationDate)));
         }
 
         if (includeStaff && rowMode is AllRows or AccrualRows)
@@ -407,7 +409,9 @@ public sealed class EfExpenseReportQuery(
                 operation.DocumentNumber,
                 operation.Comment,
                 operation.StaffMemberId,
-                "staff")));
+                "staff",
+                operation.OperationDate,
+                operation.OperationDate)));
         }
 
         if (hasSearch)
@@ -1129,6 +1133,8 @@ public sealed class EfExpenseReportQuery(
                        END AS row_type,
                        accounting_month AS row_date,
                        accounting_month,
+                       MIN(row_date) FILTER (WHERE row_type = 'payments') AS first_payment_date,
+                       MAX(row_date) FILTER (WHERE row_type = 'payments') AS last_payment_date,
                        counterparty_id,
                        MIN(counterparty_name) AS counterparty_name,
                        expense_type_id,
@@ -1156,6 +1162,7 @@ public sealed class EfExpenseReportQuery(
             )
             SELECT {{PageCategory}} AS "Category", row_order AS "RowOrder", id AS "Id", row_type AS "RowType",
                    row_date AS "OperationDate", accounting_month AS "AccountingMonth",
+                   first_payment_date AS "FirstPaymentDate", last_payment_date AS "LastPaymentDate",
                    counterparty_id AS "CounterpartyId", counterparty_name AS "CounterpartyName",
                    expense_type_id AS "ExpenseTypeId", expense_type_name AS "ExpenseTypeName",
                    accrual_amount AS "AccrualAmount", expense_amount AS "ExpenseAmount", difference AS "Difference",
@@ -1164,7 +1171,7 @@ public sealed class EfExpenseReportQuery(
                    0::numeric AS "AccrualTotal", 0::numeric AS "ExpenseTotal", 0 AS "RowCount"
             FROM page_rows
             UNION ALL
-            SELECT {{TotalsCategory}}, 0, NULL::uuid, NULL::text, NULL::date, NULL::date, NULL::uuid, NULL::text,
+            SELECT {{TotalsCategory}}, 0, NULL::uuid, NULL::text, NULL::date, NULL::date, NULL::date, NULL::date, NULL::uuid, NULL::text,
                    NULL::uuid, NULL::text, 0::numeric, 0::numeric, 0::numeric, NULL::text, NULL::text,
                    NULL::timestamptz, NULL::uuid, NULL::text,
                    COALESCE(SUM(accrual_amount), 0), COALESCE(SUM(expense_amount), 0), COUNT(*)::int
@@ -1225,7 +1232,9 @@ public sealed class EfExpenseReportQuery(
                 row.DocumentNumber,
                 row.Comment,
                 row.StaffMemberId,
-                row.CounterpartyKind!))
+                row.CounterpartyKind!,
+                row.FirstPaymentDate,
+                row.LastPaymentDate))
             .ToList();
         return new ExpenseReportQueryData(totals.AccrualTotal, totals.ExpenseTotal, totals.RowCount, rows);
     }
@@ -1630,7 +1639,9 @@ public sealed class EfExpenseReportQuery(
                 row.DocumentNumber,
                 row.Comment,
                 row.StaffMemberId,
-                row.CounterpartyKind!))
+                row.CounterpartyKind!,
+                row.OperationDate,
+                row.OperationDate))
             .ToList();
         return new ExpenseReportQueryData(0m, totals.ExpenseTotal, totals.RowCount, rows);
     }
@@ -1708,7 +1719,9 @@ public sealed class EfExpenseReportQuery(
                     documentNumbers.Length > 0 ? string.Join("; ", documentNumbers.Order(StringComparer.Ordinal)) : null,
                     comments.Length > 0 ? string.Join("; ", comments.Order(StringComparer.Ordinal)) : null,
                     first.StaffMemberId,
-                    group.Key.CounterpartyKind);
+                    group.Key.CounterpartyKind,
+                    group.Min(row => row.FirstPaymentDate),
+                    group.Max(row => row.LastPaymentDate));
             })
             .ToList();
 
@@ -1771,6 +1784,8 @@ public sealed class EfExpenseReportQuery(
         string? RowType,
         DateOnly? OperationDate,
         DateOnly? AccountingMonth,
+        DateOnly? FirstPaymentDate,
+        DateOnly? LastPaymentDate,
         Guid? CounterpartyId,
         string? CounterpartyName,
         Guid? ExpenseTypeId,

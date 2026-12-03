@@ -159,6 +159,8 @@ export type ExpenseReportRowDto = {
   comment: string | null
   staffMemberId?: string | null
   counterpartyKind?: 'supplier' | 'staff'
+  firstPaymentDate?: string | null
+  lastPaymentDate?: string | null
 }
 
 export type ExpenseReportDto = {

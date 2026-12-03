@@ -1251,10 +1251,12 @@ public sealed class ReportServiceTests
         Assert.Equal("Vodokanal", row.SupplierName);
         Assert.Equal("RKO-1", row.DocumentNumber);
         Assert.Equal(400m, row.ExpenseAmount);
+        Assert.Equal(new DateOnly(2026, 6, 12), row.FirstPaymentDate);
+        Assert.Equal(row.FirstPaymentDate, row.LastPaymentDate);
     }
 
     [Fact]
-    public async Task GetExpenseReportAsync_CombinesAccrualAndPaymentForSameMonth()
+    public async Task ExpenseReport_KeepsPaymentDatesWhenCombiningRowsInReportAndExports()
     {
         await using var database = await TestDatabase.CreateAsync();
         var fixtures = await database.SeedAsync();
@@ -1282,24 +1284,40 @@ public sealed class ReportServiceTests
                 "Оплата воды"),
             null,
             CancellationToken.None);
-
-        var result = await service.GetExpenseReportAsync(
-            new ExpenseReportRequest(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), null, [], [], "all"),
+        await finance.CreateExpenseAsync(
+            new CreateExpenseOperationRequest(fixtures.Supplier.Id, fixtures.ExpenseType.Id, new DateOnly(2026, 6, 18), new DateOnly(2026, 6, 1), 100m, "RKO-2", null),
+            null,
             CancellationToken.None);
+
+        var request = new ExpenseReportRequest(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30), null, [], [], "all");
+        var result = await service.GetExpenseReportAsync(request, CancellationToken.None);
 
         Assert.True(result.Succeeded);
         Assert.Equal(1, result.Value!.RowCount);
         var row = Assert.Single(result.Value.Rows);
         Assert.Equal("all", row.RowType);
         Assert.Equal(new DateOnly(2026, 6, 1), row.AccountingMonth);
+        Assert.Equal(new DateOnly(2026, 6, 12), row.FirstPaymentDate);
+        Assert.Equal(new DateOnly(2026, 6, 18), row.LastPaymentDate);
         Assert.Equal(650m, row.AccrualAmount);
-        Assert.Equal(400m, row.ExpenseAmount);
-        Assert.Equal(250m, row.Difference);
-        Assert.Equal("INV-1; RKO-1", row.DocumentNumber);
+        Assert.Equal(500m, row.ExpenseAmount);
+        Assert.Equal(150m, row.Difference);
+        Assert.Equal("INV-1; RKO-1; RKO-2", row.DocumentNumber);
         Assert.Equal("Оплата воды; Счет поставщика", row.Comment);
         Assert.Equal(650m, result.Value.AccrualTotal);
-        Assert.Equal(400m, result.Value.ExpenseTotal);
-        Assert.Equal(250m, result.Value.Difference);
+        Assert.Equal(500m, result.Value.ExpenseTotal);
+        Assert.Equal(150m, result.Value.Difference);
+
+        var xlsx = await service.ExportExpenseReportXlsxAsync(request, CancellationToken.None);
+        Assert.True(xlsx.Succeeded);
+        AssertWorkbookContains(xlsx.Value!.Content, "Даты выплат");
+        AssertWorkbookContains(xlsx.Value.Content, "12.06.2026 – 18.06.2026");
+
+        var pdf = await service.ExportExpenseReportPdfAsync(request, CancellationToken.None);
+        Assert.True(pdf.Succeeded);
+        var pdfText = ReadPdfText(pdf.Value!.Content);
+        Assert.Contains("Даты выплат", pdfText);
+        Assert.Contains("12.06.2026–18.06.2026", string.Concat(pdfText.Where(character => !char.IsWhiteSpace(character))));
     }
 
     [Fact]

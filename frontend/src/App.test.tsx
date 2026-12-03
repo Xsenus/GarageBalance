@@ -27775,7 +27775,7 @@ describe('App', () => {
     expect(within(reportsPanel).getByLabelText('Выбранные поставщики и сотрудники отчёта')).toHaveTextContent('Водоканал')
     const payoutReportTable = within(reportsPanel).getByRole('table', { name: 'Отчет по выплатам' })
     expect(payoutReportTable).toHaveTextContent('Поставщик/сотрудник')
-    expect(within(payoutReportTable).getByRole('columnheader', { name: 'Дата выплаты' })).toBeInTheDocument()
+    expect(within(payoutReportTable).getByRole('columnheader', { name: 'Даты выплат' })).toBeInTheDocument()
     expect(within(reportsPanel).getByRole('note')).toHaveTextContent('выплата за предыдущий месяц')
     expect(payoutReportTable).toHaveTextContent('Водоканал')
     expect(within(reportsPanel).getByText('ИТОГО начислений').closest('span')).toHaveTextContent('0.00')
@@ -27792,6 +27792,34 @@ describe('App', () => {
     await openReportTab(user, reportsPanel, 'Сдача кассы в банк')
     expect(await within(reportsPanel).findByText('ИТОГО сдано в банк')).toBeInTheDocument()
     expect(within(reportsPanel).getByText('ИТОГО сдано в банк').closest('span')).toHaveTextContent('3 000.00')
+  })
+
+  it('shows actual payout dates, date ranges and blank accrual dates independently of the accounting month', async () => {
+    const user = userEvent.setup()
+    const row = createExpenseReport().rows[0]
+    const report = createExpenseReport({
+      rowCount: 3,
+      rows: [
+        { ...row, date: '2026-05-01', accountingMonth: '2026-05-01', firstPaymentDate: '2026-06-12', lastPaymentDate: '2026-06-12' },
+        { ...row, rowType: 'all', supplierId: 'supplier-2', supplierName: 'Энергосбыт', firstPaymentDate: '2026-06-14', lastPaymentDate: '2026-06-18' },
+        { ...row, rowType: 'accruals', supplierId: 'supplier-3', supplierName: 'Обслуживание', firstPaymentDate: null, lastPaymentDate: null },
+      ],
+    })
+    const reportClient = createReportClient({ getExpenseReport: async () => report })
+    render(<App authClient={createAuthClient()} dictionaryClient={createDictionaryClient()} financeClient={createFinanceClient()} importClient={createImportClient()} reportClient={reportClient} releaseClient={createReleaseClient()} userClient={createUserClient()} />)
+
+    await user.type(screen.getByLabelText('Пароль'), 'StrongPass123')
+    await user.click(screen.getByRole('button', { name: 'Войти' }))
+    await openSection(user, 'Отчеты')
+    const reportsPanel = await screen.findByRole('region', { name: 'Отчеты' })
+    await openReportTab(user, reportsPanel, 'По выплатам')
+    const table = within(reportsPanel).getByRole('table', { name: 'Отчет по выплатам' })
+    const singlePayment = await within(table).findByRole('row', { name: /Водоканал/ })
+    expect(within(singlePayment).getAllByRole('cell').slice(0, 2).map((cell) => cell.textContent)).toEqual(['05.2026', '12.06.2026'])
+    const multiplePayments = within(table).getByRole('row', { name: /Энергосбыт/ })
+    expect(within(multiplePayments).getByRole('cell', { name: '14.06.2026 – 18.06.2026' })).toBeInTheDocument()
+    const accrual = within(table).getByRole('row', { name: /Обслуживание/ })
+    expect(within(accrual).getAllByRole('cell')[1]).toBeEmptyDOMElement()
   })
 
   it('creates, applies and deletes a named garage report quick list', async () => {
@@ -33637,6 +33665,8 @@ function createExpenseReport(overrides: Partial<ExpenseReportDto> = {}): Expense
         difference: -400,
         documentNumber: 'RKO-1',
         comment: 'Оплата воды',
+        firstPaymentDate: '2026-06-12',
+        lastPaymentDate: '2026-06-12',
       },
     ],
     ...overrides,

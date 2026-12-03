@@ -51,9 +51,11 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
                 CreateAccrual(supplier, serviceExpenseType, month.AddMonths(-1), 300m));
             seedContext.FinancialOperations.AddRange(
                 CreateSupplierPayment(supplier, serviceExpenseType, month.AddDays(4), 120m, "ALL-SUPPLIER"),
+                CreateSupplierPayment(supplier, serviceExpenseType, month.AddDays(11), 30m, "ALL-SUPPLIER-SECOND"),
                 CreateStaffPayment(staff, salaryExpenseType, month.AddDays(8), 80m, "ALL-STAFF"),
-                CreateSupplierPayment(supplier, serviceExpenseType, month.AddDays(10), 777m, "ALL-CANCELED", true),
-                CreateSupplierPayment(supplier, serviceExpenseType, month.AddMonths(-1), 50m, "ALL-OUTSIDE"));
+                CreateSupplierPayment(supplier, serviceExpenseType, month.AddDays(14), 777m, "ALL-CANCELED", true),
+                CreateSupplierPayment(supplier, serviceExpenseType, month.AddMonths(-1), 50m, "ALL-OUTSIDE"),
+                CreateSupplierPayment(supplier, serviceExpenseType, month.AddMonths(1).AddDays(4), 40m, "ALL-LATE", accountingMonth: month));
             await seedContext.SaveChangesAsync();
             supplierId = supplier.Id;
             staffId = staff.Id;
@@ -83,7 +85,7 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
 
         Assert.Equal(3, page.RowCount);
         Assert.Equal(800m, page.AccrualTotal);
-        Assert.Equal(200m, page.ExpenseTotal);
+        Assert.Equal(230m, page.ExpenseTotal);
         Assert.Equal(2, page.Rows.Count);
         Assert.Collection(
             page.Rows,
@@ -91,9 +93,11 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
             {
                 Assert.Equal("all", row.RowType);
                 Assert.Equal(500m, row.AccrualAmount);
-                Assert.Equal(120m, row.ExpenseAmount);
-                Assert.Equal(380m, row.Difference);
+                Assert.Equal(150m, row.ExpenseAmount);
+                Assert.Equal(350m, row.Difference);
                 Assert.Equal(supplierName, row.SupplierName);
+                Assert.Equal(month.AddDays(4), row.FirstPaymentDate);
+                Assert.Equal(month.AddDays(11), row.LastPaymentDate);
             },
             row =>
             {
@@ -102,6 +106,8 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
                 Assert.Equal(80m, row.ExpenseAmount);
                 Assert.Equal(120m, row.Difference);
                 Assert.Equal(staffName, row.SupplierName);
+                Assert.Equal(month.AddDays(8), row.FirstPaymentDate);
+                Assert.Equal(row.FirstPaymentDate, row.LastPaymentDate);
             });
         var pageCommand = Assert.Single(capture.Commands);
         Assert.Contains("WITH source_rows AS", pageCommand, StringComparison.OrdinalIgnoreCase);
@@ -131,7 +137,7 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
 
                 Assert.Equal(3, sortedPage.RowCount);
                 Assert.Equal(800m, sortedPage.AccrualTotal);
-                Assert.Equal(200m, sortedPage.ExpenseTotal);
+                Assert.Equal(230m, sortedPage.ExpenseTotal);
                 Assert.Single(sortedPage.Rows);
                 Assert.Single(capture.Commands);
             }
@@ -153,8 +159,11 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
 
         Assert.Equal(2, supplierOnly.RowCount);
         Assert.Equal(600m, supplierOnly.AccrualTotal);
-        Assert.Equal(120m, supplierOnly.ExpenseTotal);
+        Assert.Equal(150m, supplierOnly.ExpenseTotal);
         Assert.All(supplierOnly.Rows, row => Assert.Equal("supplier", row.CounterpartyKind));
+        var startingBalance = Assert.Single(supplierOnly.Rows, row => row.RowType == "starting_balance");
+        Assert.Null(startingBalance.FirstPaymentDate);
+        Assert.Null(startingBalance.LastPaymentDate);
         Assert.Single(capture.Commands);
 
         capture.Commands.Clear();
@@ -193,7 +202,7 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
 
         Assert.Equal(1, typeFiltered.RowCount);
         Assert.Equal(500m, typeFiltered.AccrualTotal);
-        Assert.Equal(120m, typeFiltered.ExpenseTotal);
+        Assert.Equal(150m, typeFiltered.ExpenseTotal);
         Assert.DoesNotContain(typeFiltered.Rows, row => row.RowType == "starting_balance");
         Assert.Single(capture.Commands);
 
@@ -211,9 +220,14 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
             new ReportSort("date", false),
             CancellationToken.None);
 
-        Assert.Equal(0, laterPeriod.RowCount);
+        Assert.Equal(1, laterPeriod.RowCount);
         Assert.Equal(0m, laterPeriod.AccrualTotal);
-        Assert.Empty(laterPeriod.Rows);
+        Assert.Equal(40m, laterPeriod.ExpenseTotal);
+        var latePayment = Assert.Single(laterPeriod.Rows);
+        Assert.Equal("payments", latePayment.RowType);
+        Assert.Equal(month, latePayment.AccountingMonth);
+        Assert.Equal(month.AddMonths(1).AddDays(4), latePayment.FirstPaymentDate);
+        Assert.Equal(latePayment.FirstPaymentDate, latePayment.LastPaymentDate);
         Assert.Single(capture.Commands);
     }
 
@@ -239,12 +253,13 @@ public sealed class PostgreSqlExpenseReportAllQueryIntegrationTests
         DateOnly operationDate,
         decimal amount,
         string documentNumber,
-        bool isCanceled = false) =>
+        bool isCanceled = false,
+        DateOnly? accountingMonth = null) =>
         new()
         {
             OperationKind = FinancialOperationKinds.Expense,
             OperationDate = operationDate,
-            AccountingMonth = new DateOnly(operationDate.Year, operationDate.Month, 1),
+            AccountingMonth = accountingMonth ?? new DateOnly(operationDate.Year, operationDate.Month, 1),
             Amount = amount,
             Supplier = supplier,
             ExpenseType = expenseType,
